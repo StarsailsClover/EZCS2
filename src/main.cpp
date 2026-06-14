@@ -15,6 +15,7 @@
 #include <thread>
 #include <chrono>
 #include <atomic>
+#include <mutex>
 
 #include "core/PlayerData.hpp"
 #include "utils/MemoryReader.hpp"
@@ -27,14 +28,14 @@ using namespace ezcs2;
 
 // 全局退出标志
 std::atomic<bool> g_running{false};
+std::atomic<bool> g_toggleRequested{false};
 
 // 热键监听
 void HotkeyThread(UIManager* ui) {
     while (g_running) {
         // Insert - 切换UI显示
         if (GetAsyncKeyState(VK_INSERT) & 1) {
-            bool visible = ui->isVisible();
-            ui->setVisible(!visible);
+            g_toggleRequested = true;
         }
         // End - 退出程序
         if (GetAsyncKeyState(VK_END) & 0x8000) {
@@ -65,7 +66,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     log << "GSI: 3000" << std::endl;
 
     // 2. 数据采集
-    dataCollector.start();
+    if (!dataCollector.start()) {
+        log << "Data collector failed" << std::endl;
+        gsiServer.stop();
+        return 1;
+    }
     csTrainer.initialize(&dataCollector);
     csTrainer.setEnabled(true);
 
@@ -80,6 +85,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     
     if (!uiManager.initialize(cs2Hwnd)) {
         log << "UI init failed" << std::endl;
+        dataCollector.stop();
+        gsiServer.stop();
         return 1;
     }
     uiManager.setVisible(true);
@@ -90,30 +97,51 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
         log << "MCP failed" << std::endl;
     }
 
-    // 回调
-    csTrainer.setResultCallback([&](const CounterStrafeResult& result) {
-        uiManager.setCounterStrafeData(result);
-        float score = result.totalShots > 0 ? 
-            (static_cast<float>(result.perfectStops) / result.totalShots * 100) : 0;
-        uiManager.setScore(score);
-    });
+    std::mutex trainingMutex;
+    CounterStrafeResult latestTrainingResult;
+    float latestScore = 0.0f;
 
     g_running = true;
     log << "Ready! Insert=Toggle End=Exit" << std::endl;
 
     // 启动热键线程
     std::thread hk(HotkeyThread, &uiManager);
+    std::thread trainingThread([&]() {
+        while (g_running) {
+            CounterStrafeResult result = csTrainer.update();
+            float score = result.totalShots > 0 ?
+                ((result.perfectStops * 100.0f) +
+                 (result.goodStops * 80.0f) +
+                 (result.insufficientStops * 50.0f) +
+                 (result.movingShots * 20.0f)) / result.totalShots :
+                0.0f;
+            {
+                std::lock_guard<std::mutex> lock(trainingMutex);
+                latestTrainingResult = result;
+                latestScore = score;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+        }
+    });
 
-    // 主循环
+    // 主线程负责消息循环和 UI 渲染，训练更新放到后台线程。
     while (g_running && uiManager.isRunning()) {
+        if (g_toggleRequested.exchange(false)) {
+            uiManager.toggle();
+        }
         uiManager.setPlayerData(dataCollector.getCurrentData());
-        csTrainer.update();
+        {
+            std::lock_guard<std::mutex> lock(trainingMutex);
+            uiManager.setCounterStrafeData(latestTrainingResult);
+            uiManager.setScore(latestScore);
+        }
         uiManager.render();
-        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+        std::this_thread::sleep_for(std::chrono::milliseconds(8));
     }
 
     g_running = false;
     if (hk.joinable()) hk.join();
+    if (trainingThread.joinable()) trainingThread.join();
 
     // 清理
     log << "Shutting down..." << std::endl;

@@ -36,6 +36,8 @@ public:
     LocalPlayerData playerData;
     float currentScore = 0.0f;
     std::vector<UIMessage> messages;
+    std::chrono::steady_clock::time_point lastWindowSync = std::chrono::steady_clock::time_point::min();
+    RECT lastGameRect = { 0, 0, 0, 0 };
 
     static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         // Skip ImGui WndProc
@@ -53,6 +55,10 @@ public:
         case WM_DESTROY:
             PostQuitMessage(0);
             return 0;
+        case WM_MOUSEACTIVATE:
+            return MA_NOACTIVATE;
+        case WM_NCHITTEST:
+            return HTTRANSPARENT;
         }
         return DefWindowProc(hWnd, msg, wParam, lParam);
     }
@@ -108,6 +114,58 @@ public:
             messages.end()
         );
     }
+
+    bool syncOverlayWindow(bool force) {
+        if (!hwnd || !gameHwnd) {
+            return false;
+        }
+
+        auto now = std::chrono::steady_clock::now();
+        if (!force && now - lastWindowSync < std::chrono::milliseconds(500)) {
+            return false;
+        }
+
+        if (IsIconic(gameHwnd)) {
+            ShowWindow(hwnd, SW_HIDE);
+            lastWindowSync = now;
+            return false;
+        }
+
+        RECT clientRect{};
+        if (!GetClientRect(gameHwnd, &clientRect)) {
+            return false;
+        }
+
+        POINT topLeft{ clientRect.left, clientRect.top };
+        if (!ClientToScreen(gameHwnd, &topLeft)) {
+            return false;
+        }
+
+        RECT targetRect{
+            topLeft.x,
+            topLeft.y,
+            topLeft.x + (clientRect.right - clientRect.left),
+            topLeft.y + (clientRect.bottom - clientRect.top)
+        };
+
+        lastWindowSync = now;
+        if (!force && EqualRect(&targetRect, &lastGameRect)) {
+            return false;
+        }
+
+        lastGameRect = targetRect;
+        UINT flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        flags |= visible ? SWP_SHOWWINDOW : SWP_HIDEWINDOW;
+        return SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            targetRect.left,
+            targetRect.top,
+            targetRect.right - targetRect.left,
+            targetRect.bottom - targetRect.top,
+            flags
+        ) != FALSE;
+    }
     
     void drawOverlay() {
         if (!visible) return;
@@ -152,9 +210,12 @@ public:
         }
         
         if (csResult.totalShots > 0) {
-            ImGui::Text("Perfect: %d/%d (%.1f%%)",
-                csResult.perfectStops, csResult.totalShots,
-                100.0f * csResult.perfectStops / csResult.totalShots);
+            ImGui::Text("Perfect: %d  Good: %d", csResult.perfectStops, csResult.goodStops);
+            ImGui::Text("Insufficient: %d  Moving: %d", csResult.insufficientStops, csResult.movingShots);
+            ImGui::Text("Accuracy: %.1f%%  Avg Speed: %.1f",
+                (csResult.perfectStops * 100.0f + csResult.goodStops * 80.0f +
+                 csResult.insufficientStops * 50.0f + csResult.movingShots * 20.0f) / csResult.totalShots,
+                csResult.averageSpeed);
         }
         ImGui::Separator();
         
@@ -218,7 +279,7 @@ bool UIManager::initialize(HWND gameHwnd) {
     int height = gameRect.bottom - gameRect.top;
     
     pImpl->hwnd = CreateWindowEx(
-        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         pImpl->wc.lpszClassName,
         _T("EZCS2"),
         WS_POPUP,
@@ -230,14 +291,8 @@ bool UIManager::initialize(HWND gameHwnd) {
         return false;
     }
     
-    SetLayeredWindowAttributes(pImpl->hwnd, RGB(0, 0, 0), 255, LWA_COLORKEY);
-    
-    if (pImpl->gameHwnd) {
-        RECT rc;
-        GetWindowRect(pImpl->gameHwnd, &rc);
-        SetWindowPos(pImpl->hwnd, HWND_TOPMOST, rc.left, rc.top, 
-            rc.right - rc.left, rc.bottom - rc.top, SWP_SHOWWINDOW);
-    }
+    SetLayeredWindowAttributes(pImpl->hwnd, 0, 255, LWA_ALPHA);
+    pImpl->syncOverlayWindow(true);
     
     if (!pImpl->createDeviceD3D(pImpl->hwnd)) {
         // Cleanup
@@ -250,7 +305,7 @@ bool UIManager::initialize(HWND gameHwnd) {
         return false;
     }
     
-    ShowWindow(pImpl->hwnd, SW_SHOWDEFAULT);
+    ShowWindow(pImpl->hwnd, SW_SHOWNOACTIVATE);
     UpdateWindow(pImpl->hwnd);
     
     IMGUI_CHECKVERSION();
@@ -301,12 +356,8 @@ void UIManager::render() {
         }
     }
     
-    if (pImpl->gameHwnd && pImpl->visible) {
-        RECT rc;
-        if (GetWindowRect(pImpl->gameHwnd, &rc)) {
-            SetWindowPos(pImpl->hwnd, HWND_TOPMOST, rc.left, rc.top,
-                rc.right - rc.left, rc.bottom - rc.top, SWP_NOACTIVATE);
-        }
+    if (pImpl->visible) {
+        pImpl->syncOverlayWindow(false);
     }
     
     ImGui_ImplDX11_NewFrame();
@@ -333,14 +384,24 @@ bool UIManager::isRunning() const {
 void UIManager::toggle() {
     pImpl->visible = !pImpl->visible;
     if (pImpl->hwnd) {
-        ShowWindow(pImpl->hwnd, pImpl->visible ? SW_SHOW : SW_HIDE);
+        if (pImpl->visible) {
+            pImpl->syncOverlayWindow(true);
+            ShowWindow(pImpl->hwnd, SW_SHOWNOACTIVATE);
+        } else {
+            ShowWindow(pImpl->hwnd, SW_HIDE);
+        }
     }
 }
 
 void UIManager::setVisible(bool visible) {
     pImpl->visible = visible;
     if (pImpl->hwnd) {
-        ShowWindow(pImpl->hwnd, visible ? SW_SHOW : SW_HIDE);
+        if (visible) {
+            pImpl->syncOverlayWindow(true);
+            ShowWindow(pImpl->hwnd, SW_SHOWNOACTIVATE);
+        } else {
+            ShowWindow(pImpl->hwnd, SW_HIDE);
+        }
     }
 }
 
