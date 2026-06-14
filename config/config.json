@@ -1,0 +1,31 @@
+{
+  "name": "EZCS2 Training Tool",
+  "version": "1.0.0",
+  "description": "CS2 training assistant for local player skill improvement",
+  "compliance": {
+    "mode": "training_only",
+    "features": [
+      "local_player_data",
+      "counter_strafe_training",
+      "gsi_integration",
+      "mcp_local_service"
+    ],
+    "restrictions": [
+      "no_enemy_data",
+      "no_automation",
+      "no_memory_write",
+      "no_external_connections"
+    ]
+  },
+  "config": {
+    "gsi_port": 3000,
+    "mcp_port": 8080,
+    "data_collection_hz": 60,
+    "ui_alpha": 0.9,
+    "counter_strafe": {
+      "perfect_threshold": 5.0,
+      "good_threshold": 30.0,
+      "insufficient_threshold": 80.0
+    }
+  }
+}
