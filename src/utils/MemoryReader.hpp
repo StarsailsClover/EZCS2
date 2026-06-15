@@ -61,12 +61,25 @@ public:
      */
     template<typename T>
     bool read(uintptr_t address, T& value) const {
+        if (!address) return false;
+        
+#ifdef BUILD_DLL
+        // 内部读取直接解引用
+        if (address < 0x10000 || address > 0x7FFFFFFFFFFF) return false;
+        __try {
+            value = *reinterpret_cast<T*>(address);
+            return true;
+        } __except(EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+#else
         if (!processHandle_ || processHandle_ == INVALID_HANDLE_VALUE) {
             return false;
         }
         SIZE_T bytesRead = 0;
         return ReadProcessMemory(processHandle_, reinterpret_cast<LPCVOID>(address),
                                 &value, sizeof(T), &bytesRead) && bytesRead == sizeof(T);
+#endif
     }
 
     /**

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../training/CounterStrafeTrainer.hpp"
+#include "../training/PreaimTrainer.hpp"
 #include "../core/PlayerData.hpp"
 #include <memory>
 #include <functional>
@@ -43,6 +44,7 @@ public:
      * @brief 检查是否运行
      */
     bool isRunning() const;
+    void processMessages();
 
     /**
      * @brief 切换显示
@@ -52,8 +54,12 @@ public:
     /**
      * @brief 设置可见性
      */
+    void toggle();
     void setVisible(bool visible);
     bool isVisible() const;
+    
+    // 供内部注入版本调用的渲染函数
+    void drawOverlay();
 
     // 数据设置
     void setCounterStrafeData(const CounterStrafeResult& data);

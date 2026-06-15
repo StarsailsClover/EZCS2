@@ -22,7 +22,9 @@ struct MCPServiceData {
     std::atomic<bool> running{false};
     int port = 8080;
     std::function<std::string()> gameStateProvider;
-    std::function<void(const std::string&)> messageHandler;
+    std::function<std::string()> trainingStatsProvider;
+    std::function<std::string(const std::string&)> eventSubscriptionHandler;
+    std::function<void(const std::string&, int, int)> messageHandler;
 };
 
 class MCPService::Impl {
@@ -48,6 +50,8 @@ bool MCPService::start(int port) {
     
     auto& server = *pImpl->data.server;
     auto& gsp = pImpl->data.gameStateProvider;
+    auto& tsp = pImpl->data.trainingStatsProvider;
+    auto& esh = pImpl->data.eventSubscriptionHandler;
     auto& mh = pImpl->data.messageHandler;
     
     server.Post("/tools/get_current_game_state", 
@@ -63,12 +67,40 @@ bool MCPService::start(int port) {
             res.set_content(result, "application/json");
         });
 
+    server.Post("/tools/get_training_stats", 
+        [&tsp](const httplib::Request&, httplib::Response& res) {
+            std::string result;
+            if (tsp) {
+                result = tsp();
+            } else {
+                json err;
+                err["error"] = "Training stats provider not set";
+                result = err.dump();
+            }
+            res.set_content(result, "application/json");
+        });
+
+    server.Post("/tools/subscribe_game_events", 
+        [&esh](const httplib::Request& req, httplib::Response& res) {
+            std::string result;
+            if (esh) {
+                result = esh(req.body);
+            } else {
+                json err;
+                err["error"] = "Event subscription handler not set";
+                result = err.dump();
+            }
+            res.set_content(result, "application/json");
+        });
+
     server.Post("/tools/send_in_game_message",
         [&mh](const httplib::Request& req, httplib::Response& res) {
             json body = json::parse(req.body);
             std::string message = body.value("message", "");
+            int priority = body.value("priority", 0);
+            int duration = body.value("duration", 5);
             if (mh) {
-                mh(message);
+                mh(message, priority, duration);
             }
             json result;
             result["success"] = true;
@@ -111,7 +143,15 @@ void MCPService::setGameStateProvider(std::function<std::string()> provider) {
     pImpl->data.gameStateProvider = provider;
 }
 
-void MCPService::setMessageHandler(std::function<void(const std::string&)> handler) {
+void MCPService::setTrainingStatsProvider(std::function<std::string()> provider) {
+    pImpl->data.trainingStatsProvider = provider;
+}
+
+void MCPService::setEventSubscriptionHandler(std::function<std::string(const std::string&)> handler) {
+    pImpl->data.eventSubscriptionHandler = handler;
+}
+
+void MCPService::setMessageHandler(std::function<void(const std::string&, int, int)> handler) {
     pImpl->data.messageHandler = handler;
 }
 

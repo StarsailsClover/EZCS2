@@ -3,6 +3,8 @@
 #include <Psapi.h>
 #include <iostream>
 
+#include <offsets.hpp>
+
 namespace ezcs2 {
 
 MemoryReader::MemoryReader() : processId_(0), processHandle_(nullptr), clientBase_(0) {}
@@ -10,6 +12,14 @@ MemoryReader::MemoryReader() : processId_(0), processHandle_(nullptr), clientBas
 MemoryReader::~MemoryReader() { detach(); }
 
 bool MemoryReader::attach() {
+#ifdef BUILD_DLL
+    HMODULE hClient = GetModuleHandleW(L"client.dll");
+    if (!hClient) return false;
+    clientBase_ = reinterpret_cast<uintptr_t>(hClient);
+    processId_ = GetCurrentProcessId();
+    processHandle_ = GetCurrentProcess();
+    return true;
+#else
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshot == INVALID_HANDLE_VALUE) return false;
     
@@ -35,6 +45,7 @@ bool MemoryReader::attach() {
     
     std::cout << "Attached to CS2 (PID: " << processId_ << ")" << std::endl;
     return true;
+#endif
 }
 
 void MemoryReader::detach() {
@@ -49,6 +60,9 @@ void MemoryReader::detach() {
 bool MemoryReader::isAttached() const { return processHandle_ != nullptr; }
 
 uintptr_t MemoryReader::getModuleBase(const std::wstring& moduleName) const {
+#ifdef BUILD_DLL
+    return reinterpret_cast<uintptr_t>(GetModuleHandleW(moduleName.c_str()));
+#else
     if (!processHandle_) return 0;
     
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, processId_);
@@ -69,16 +83,21 @@ uintptr_t MemoryReader::getModuleBase(const std::wstring& moduleName) const {
     
     CloseHandle(snapshot);
     return baseAddress;
+#endif
 }
 
 uintptr_t MemoryReader::getLocalPlayerPawn() const {
-    // Simplified - would need actual offset from cs2-dumper
-    return 0;
+    if (!clientBase_) return 0;
+    uintptr_t localPlayerPawn = 0;
+    read(clientBase_ + cs2_dumper::offsets::client_dll::dwLocalPlayerPawn, localPlayerPawn);
+    return localPlayerPawn;
 }
 
 uintptr_t MemoryReader::getLocalPlayerController() const {
-    // Simplified
-    return 0;
+    if (!clientBase_) return 0;
+    uintptr_t localPlayerController = 0;
+    read(clientBase_ + cs2_dumper::offsets::client_dll::dwLocalPlayerController, localPlayerController);
+    return localPlayerController;
 }
 
 // getClientBase already defined in header

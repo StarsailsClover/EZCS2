@@ -13,67 +13,19 @@
 
 namespace ezcs2 {
 
-// 预瞄点数据库 - 常见地图的标准预瞄点
-static std::vector<PreaimSpot> defaultSpots = {
-    // Dust2 预瞄点示�?    {"Long A Default", "de_dust2", {0, 0, 0}, {0, 0}, 15.0f, "长A默认预瞄"},
-    {"Short A", "de_dust2", {0, 0, 0}, {0, 0}, 15.0f, "A小预�?},
-    {"Mid XBox", "de_dust2", {0, 0, 0}, {0, 0}, 15.0f, "中门XBox预瞄"},
-    
-    // Mirage 预瞄点示�?    {"A Site Default", "de_mirage", {0, 0, 0}, {0, 0}, 15.0f, "A包点默认预瞄"},
-    {"B Site Default", "de_mirage", {0, 0, 0}, {0, 0}, 15.0f, "B包点默认预瞄"},
-    {"Palace", "de_mirage", {0, 0, 0}, {0, 0}, 15.0f, "A二楼预瞄"},
-    {"Apps", "de_mirage", {0, 0, 0}, {0, 0}, 15.0f, "B小预�?},
-};
-
 class PreaimTrainer::Impl {
 public:
     PlayerDataCollector* collector = nullptr;
-    std::vector<PreaimSpot> spots;
     std::function<void(const PreaimResult&)> callback;
     
     bool enabled = false;
-    std::string currentMap;
     
     // 统计
     int totalChecks = 0;
-    int onTargetCount = 0;
+    int perfectCount = 0;
+    int goodCount = 0;
     float deviationSum = 0.0f;
     float bestAccuracy = 0.0f;
-    
-    // 当前活跃预瞄�?    int activeSpotIndex = -1;
-    
-    // 计算两个角度之间的最小差�?    static float angleDiff(float a1, float a2) {
-        float diff = a1 - a2;
-        while (diff > 180) diff -= 360;
-        while (diff < -180) diff += 360;
-        return std::abs(diff);
-    }
-    
-    // 计算准星与预瞄点的角度偏�?    float calculateDeviation(const LocalPlayerData& data, const PreaimSpot& spot) {
-        float pitchDiff = angleDiff(data.viewAngles[0], spot.idealAngles[0]);
-        float yawDiff = angleDiff(data.viewAngles[1], spot.idealAngles[1]);
-        
-        // 三维角度距离
-        return std::sqrt(pitchDiff * pitchDiff + yawDiff * yawDiff);
-    }
-    
-    // 自动选择最接近玩家视角的预瞄点
-    int selectActiveSpot(const LocalPlayerData& data) {
-        if (spots.empty()) return -1;
-        
-        int bestIndex = -1;
-        float minDeviation = 9999.0f;
-        
-        for (size_t i = 0; i < spots.size(); ++i) {
-            float dev = calculateDeviation(data, spots[i]);
-            if (dev < minDeviation) {
-                minDeviation = dev;
-                bestIndex = static_cast<int>(i);
-            }
-        }
-        
-        return bestIndex;
-    }
 };
 
 PreaimTrainer::PreaimTrainer()
@@ -81,28 +33,12 @@ PreaimTrainer::PreaimTrainer()
 {
 }
 
-PreaimTrainer::~PreaimTrainer() = default;
+PreaimTrainer::~PreaimTrainer() {
+    delete pImpl;
+}
 
 void PreaimTrainer::initialize(PlayerDataCollector* collector) {
     pImpl->collector = collector;
-}
-
-bool PreaimTrainer::loadSpots(const std::string& map) {
-    pImpl->currentMap = map;
-    pImpl->spots.clear();
-    
-    // 加载该地图的预瞄�?    for (const auto& spot : defaultSpots) {
-        if (spot.map == map || map.empty()) {
-            pImpl->spots.push_back(spot);
-        }
-    }
-    
-    // 如果没有默认数据，添加一些通用点位
-    if (pImpl->spots.empty()) {
-        pImpl->spots.push_back({"Default Spot", map, {0, 0, 0}, {0, 0}, 15.0f, "默认预瞄�?});
-    }
-    
-    return !pImpl->spots.empty();
 }
 
 PreaimResult PreaimTrainer::update() {
@@ -117,56 +53,60 @@ PreaimResult PreaimTrainer::update() {
     
     LocalPlayerData data = pImpl->collector->getCurrentData();
     
-    // 选择最接近的预瞄点
-    pImpl->activeSpotIndex = pImpl->selectActiveSpot(data);
+    // 获取玩家俯仰角 (Pitch)
+    float pitch = data.viewAngles[0];
     
-    if (pImpl->activeSpotIndex >= 0 && pImpl->activeSpotIndex < static_cast<int>(pImpl->spots.size())) {
-        const auto& spot = pImpl->spots[pImpl->activeSpotIndex];
-        
-        // 计算偏差
-        result.deviation = pImpl->calculateDeviation(data, spot);
-        result.accuracy = std::max(0.0f, 100.0f - result.deviation * 2);
-        result.isOnTarget = result.deviation < spot.tolerance;
-        
-        // 生成反馈
-        if (result.isOnTarget) {
-            result.feedback = "Good preaim at " + spot.name;
-        } else if (result.deviation < 30.0f) {
-            result.feedback = "Close, adjust slightly at " + spot.name;
-        } else {
-            result.feedback = "Preaim is off for " + spot.name;
-        }
-        
-        // 更新统计
-        pImpl->totalChecks++;
-        pImpl->deviationSum += result.deviation;
-        if (result.isOnTarget) {
-            pImpl->onTargetCount++;
-        }
-        if (result.accuracy > pImpl->bestAccuracy) {
-            pImpl->bestAccuracy = result.accuracy;
-        }
-        
-        // 回调
-        if (pImpl->callback) {
-            pImpl->callback(result);
-        }
+    // 头部高度基准通常是 pitch = 0
+    // CS2 中视角向上是负数，向下是正数
+    result.deviation = std::abs(pitch);
+    
+    // 完美: 偏差 < 1.0度
+    // 良好: 偏差 < 3.0度
+    // 偏差: 偏差 < 8.0度
+    // 严重偏差: 偏差 >= 8.0度
+    
+    if (result.deviation < 1.0f) {
+        result.accuracy = 100.0f;
+        result.isOnTarget = true;
+        result.feedback = "Perfect Head Level";
+    } else if (result.deviation < 3.0f) {
+        result.accuracy = 80.0f;
+        result.isOnTarget = true;
+        result.feedback = "Good Height";
+    } else if (result.deviation < 8.0f) {
+        result.accuracy = 50.0f;
+        result.isOnTarget = false;
+        result.feedback = "Slightly Off";
+    } else {
+        result.accuracy = 0.0f;
+        result.isOnTarget = false;
+        result.feedback = "Bad Preaim Height";
+    }
+    
+    // 更新统计
+    pImpl->totalChecks++;
+    pImpl->deviationSum += result.deviation;
+    if (result.deviation < 1.0f) {
+        pImpl->perfectCount++;
+    }
+    if (result.deviation < 3.0f) {
+        pImpl->goodCount++;
+    }
+    if (result.accuracy > pImpl->bestAccuracy) {
+        pImpl->bestAccuracy = result.accuracy;
+    }
+    
+    // 回调
+    if (pImpl->callback) {
+        pImpl->callback(result);
     }
     
     result.totalChecks = pImpl->totalChecks;
-    result.onTargetCount = pImpl->onTargetCount;
+    result.onTargetCount = pImpl->perfectCount; // 使用完美占比作为onTarget
     result.averageDeviation = pImpl->totalChecks > 0 ? pImpl->deviationSum / pImpl->totalChecks : 0.0f;
     result.bestAccuracy = pImpl->bestAccuracy;
     
     return result;
-}
-
-std::vector<PreaimSpot> PreaimTrainer::getSpots() const {
-    return pImpl->spots;
-}
-
-void PreaimTrainer::addSpot(const PreaimSpot& spot) {
-    pImpl->spots.push_back(spot);
 }
 
 void PreaimTrainer::setEnabled(bool enabled) {
@@ -180,20 +120,20 @@ bool PreaimTrainer::isEnabled() const {
 PreaimResult PreaimTrainer::getStats() const {
     PreaimResult result;
     result.totalChecks = pImpl->totalChecks;
-    result.onTargetCount = pImpl->onTargetCount;
+    result.onTargetCount = pImpl->perfectCount;
     result.averageDeviation = pImpl->totalChecks > 0 ? pImpl->deviationSum / pImpl->totalChecks : 0.0f;
     result.bestAccuracy = pImpl->bestAccuracy;
     
     if (pImpl->totalChecks > 0) {
-        float onTargetRate = static_cast<float>(pImpl->onTargetCount) / pImpl->totalChecks;
-        result.accuracy = onTargetRate * 100.0f;
+        float perfectRate = static_cast<float>(pImpl->perfectCount) / pImpl->totalChecks;
+        result.accuracy = perfectRate * 100.0f;
         
-        if (onTargetRate > 0.7f) {
-            result.feedback = "Excellent preaim control";
-        } else if (onTargetRate > 0.4f) {
-            result.feedback = "Good preaim control";
+        if (perfectRate > 0.5f) {
+            result.feedback = "Excellent Head Level Control";
+        } else if (perfectRate > 0.2f) {
+            result.feedback = "Good Preaim Height";
         } else {
-            result.feedback = "Practice preaim positions";
+            result.feedback = "Keep crosshair at head level";
         }
     }
     
@@ -202,13 +142,25 @@ PreaimResult PreaimTrainer::getStats() const {
 
 void PreaimTrainer::resetStats() {
     pImpl->totalChecks = 0;
-    pImpl->onTargetCount = 0;
+    pImpl->perfectCount = 0;
+    pImpl->goodCount = 0;
     pImpl->deviationSum = 0.0f;
     pImpl->bestAccuracy = 0.0f;
 }
 
 void PreaimTrainer::setResultCallback(std::function<void(const PreaimResult&)> callback) {
     pImpl->callback = callback;
+}
+
+bool PreaimTrainer::loadSpots(const std::string& map) {
+    return true; // no longer map specific spots
+}
+
+std::vector<PreaimSpot> PreaimTrainer::getSpots() const {
+    return {};
+}
+
+void PreaimTrainer::addSpot(const PreaimSpot& spot) {
 }
 
 } // namespace ezcs2

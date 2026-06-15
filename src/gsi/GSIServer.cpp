@@ -71,7 +71,7 @@ bool GSIServer::start(int port) {
     });
     
     pImpl->data.serverThread = std::thread([this, port]() {
-        pImpl->data.server->listen("0.0.0.0", port);
+        pImpl->data.server->listen("127.0.0.1", port);
     });
     
     std::this_thread::sleep_for(std::chrono::milliseconds(100));

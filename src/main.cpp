@@ -104,16 +104,24 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
     // 启动热键线程
     std::thread hk(HotkeyThread, &uiManager);
 
-    // 主循环
+    // 训练逻辑线程 (60Hz)
+    std::thread trainingThread([&]() {
+        while (g_running) {
+            uiManager.setPlayerData(dataCollector.getCurrentData());
+            csTrainer.update();
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+        }
+    });
+
+    // 主循环 (消息泵与渲染)
     while (g_running && uiManager.isRunning()) {
-        uiManager.setPlayerData(dataCollector.getCurrentData());
-        csTrainer.update();
+        uiManager.processMessages();
         uiManager.render();
-        std::this_thread::sleep_for(std::chrono::milliseconds(16));
     }
 
     g_running = false;
     if (hk.joinable()) hk.join();
+    if (trainingThread.joinable()) trainingThread.join();
 
     // 清理
     log << "Shutting down..." << std::endl;

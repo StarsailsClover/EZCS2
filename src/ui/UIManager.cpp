@@ -7,6 +7,7 @@
 #include <vector>
 #include <algorithm>
 #include <chrono>
+#include <mutex>
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "d3dcompiler.lib")
@@ -33,9 +34,12 @@ public:
     bool shouldClose = false;
     bool visible = true;
     CounterStrafeResult csResult;
+    PreaimResult preaimResult;
     LocalPlayerData playerData;
     float currentScore = 0.0f;
     std::vector<UIMessage> messages;
+    std::chrono::steady_clock::time_point lastPosSync;
+    std::mutex dataMutex;
 
     static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         // Skip ImGui WndProc
@@ -112,6 +116,10 @@ public:
     void drawOverlay() {
         if (!visible) return;
         
+        std::lock_guard<std::mutex> lock(dataMutex);
+        
+        cleanupMessages();
+        
         ImGui::SetNextWindowBgAlpha(0.85f);
         ImGui::Begin("EZCS2", nullptr,
             ImGuiWindowFlags_NoTitleBar |
@@ -155,6 +163,22 @@ public:
             ImGui::Text("Perfect: %d/%d (%.1f%%)",
                 csResult.perfectStops, csResult.totalShots,
                 100.0f * csResult.perfectStops / csResult.totalShots);
+        }
+        ImGui::Separator();
+        
+        ImGui::Text("Preaim Training");
+        ImVec4 preaimColor;
+        if (preaimResult.isOnTarget) preaimColor = ImVec4(0, 1, 0, 1);
+        else if (preaimResult.accuracy > 50) preaimColor = ImVec4(1, 1, 0, 1);
+        else preaimColor = ImVec4(1, 0, 0, 1);
+        
+        ImGui::TextColored(preaimColor, "Status: %s", preaimResult.feedback.c_str());
+        ImGui::Text("Deviation: %.1f deg", preaimResult.deviation);
+        
+        if (preaimResult.totalChecks > 0) {
+            ImGui::Text("Perfect: %d/%d (%.1f%%)",
+                preaimResult.onTargetCount, preaimResult.totalChecks,
+                100.0f * preaimResult.onTargetCount / preaimResult.totalChecks);
         }
         ImGui::Separator();
         
@@ -218,7 +242,7 @@ bool UIManager::initialize(HWND gameHwnd) {
     int height = gameRect.bottom - gameRect.top;
     
     pImpl->hwnd = CreateWindowEx(
-        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         pImpl->wc.lpszClassName,
         _T("EZCS2"),
         WS_POPUP,
@@ -230,13 +254,13 @@ bool UIManager::initialize(HWND gameHwnd) {
         return false;
     }
     
-    SetLayeredWindowAttributes(pImpl->hwnd, RGB(0, 0, 0), 255, LWA_COLORKEY);
+    SetLayeredWindowAttributes(pImpl->hwnd, 0, 255, LWA_ALPHA);
     
     if (pImpl->gameHwnd) {
         RECT rc;
         GetWindowRect(pImpl->gameHwnd, &rc);
         SetWindowPos(pImpl->hwnd, HWND_TOPMOST, rc.left, rc.top, 
-            rc.right - rc.left, rc.bottom - rc.top, SWP_SHOWWINDOW);
+            rc.right - rc.left, rc.bottom - rc.top, SWP_SHOWWINDOW | SWP_NOACTIVATE);
     }
     
     if (!pImpl->createDeviceD3D(pImpl->hwnd)) {
@@ -250,7 +274,7 @@ bool UIManager::initialize(HWND gameHwnd) {
         return false;
     }
     
-    ShowWindow(pImpl->hwnd, SW_SHOWDEFAULT);
+    ShowWindow(pImpl->hwnd, SW_SHOWNOACTIVATE);
     UpdateWindow(pImpl->hwnd);
     
     IMGUI_CHECKVERSION();
@@ -292,20 +316,15 @@ void UIManager::shutdown() {
 void UIManager::render() {
     if (!pImpl->device) return;
     
-    MSG msg;
-    while (PeekMessage(&msg, nullptr, 0U, 0U, PM_REMOVE)) {
-        TranslateMessage(&msg);
-        DispatchMessage(&msg);
-        if (msg.message == WM_QUIT) {
-            pImpl->shouldClose = true;
-        }
-    }
-    
     if (pImpl->gameHwnd && pImpl->visible) {
-        RECT rc;
-        if (GetWindowRect(pImpl->gameHwnd, &rc)) {
-            SetWindowPos(pImpl->hwnd, HWND_TOPMOST, rc.left, rc.top,
-                rc.right - rc.left, rc.bottom - rc.top, SWP_NOACTIVATE);
+        auto now = std::chrono::steady_clock::now();
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - pImpl->lastPosSync).count() > 500) {
+            RECT rc;
+            if (GetWindowRect(pImpl->gameHwnd, &rc)) {
+                SetWindowPos(pImpl->hwnd, HWND_TOPMOST, rc.left, rc.top,
+                    rc.right - rc.left, rc.bottom - rc.top, SWP_NOACTIVATE);
+            }
+            pImpl->lastPosSync = now;
         }
     }
     
@@ -313,7 +332,6 @@ void UIManager::render() {
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
     
-    pImpl->cleanupMessages();
     pImpl->drawOverlay();
     
     ImGui::Render();
@@ -330,17 +348,32 @@ bool UIManager::isRunning() const {
     return !pImpl->shouldClose;
 }
 
+void UIManager::processMessages() {
+    MSG msg;
+    while (PeekMessage(&msg, nullptr, 0U, 0U, PM_REMOVE)) {
+        TranslateMessage(&msg);
+        DispatchMessage(&msg);
+        if (msg.message == WM_QUIT) {
+            pImpl->shouldClose = true;
+        }
+    }
+}
+
 void UIManager::toggle() {
     pImpl->visible = !pImpl->visible;
     if (pImpl->hwnd) {
-        ShowWindow(pImpl->hwnd, pImpl->visible ? SW_SHOW : SW_HIDE);
+        ShowWindow(pImpl->hwnd, pImpl->visible ? SW_SHOWNOACTIVATE : SW_HIDE);
     }
+}
+
+void UIManager::drawOverlay() {
+    pImpl->drawOverlay();
 }
 
 void UIManager::setVisible(bool visible) {
     pImpl->visible = visible;
     if (pImpl->hwnd) {
-        ShowWindow(pImpl->hwnd, visible ? SW_SHOW : SW_HIDE);
+        ShowWindow(pImpl->hwnd, visible ? SW_SHOWNOACTIVATE : SW_HIDE);
     }
 }
 
@@ -349,14 +382,17 @@ bool UIManager::isVisible() const {
 }
 
 void UIManager::setCounterStrafeData(const CounterStrafeResult& data) {
+    std::lock_guard<std::mutex> lock(pImpl->dataMutex);
     pImpl->csResult = data;
 }
 
 void UIManager::setPlayerData(const LocalPlayerData& data) {
+    std::lock_guard<std::mutex> lock(pImpl->dataMutex);
     pImpl->playerData = data;
 }
 
 void UIManager::addMessage(const std::string& message, float duration) {
+    std::lock_guard<std::mutex> lock(pImpl->dataMutex);
     UIMessage msg;
     msg.text = message;
     msg.created = std::chrono::steady_clock::now();
@@ -365,6 +401,7 @@ void UIManager::addMessage(const std::string& message, float duration) {
 }
 
 void UIManager::setScore(float score) {
+    std::lock_guard<std::mutex> lock(pImpl->dataMutex);
     pImpl->currentScore = score;
 }
 

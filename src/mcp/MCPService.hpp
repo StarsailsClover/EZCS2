@@ -42,10 +42,22 @@ public:
     void setGameStateProvider(std::function<std::string()> provider);
 
     /**
+     * @brief 设置训练统计提供者
+     * @param provider 返回训练统计的回调
+     */
+    void setTrainingStatsProvider(std::function<std::string()> provider);
+
+    /**
+     * @brief 设置事件订阅处理器
+     * @param handler 处理事件订阅请求
+     */
+    void setEventSubscriptionHandler(std::function<std::string(const std::string&)> handler);
+
+    /**
      * @brief 设置消息发送处理器
      * @param handler 处理发送到游戏中的消息
      */
-    void setMessageHandler(std::function<void(const std::string&)> handler);
+    void setMessageHandler(std::function<void(const std::string&, int, int)> handler);
 
 private:
     class Impl;

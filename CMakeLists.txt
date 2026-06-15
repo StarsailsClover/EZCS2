@@ -81,8 +81,17 @@ set(IMGUI_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../dependencies/imgui/backends/imgui_impl_dx11.cpp
 )
 
-# 创建可执行文件
-add_executable(${PROJECT_NAME} ${EZCS2_SOURCES} ${IMGUI_SOURCES})
+# 创建可执行文件与DLL
+option(BUILD_DLL "Build as injected DLL" OFF)
+
+list(REMOVE_ITEM EZCS2_SOURCES src/main.cpp)
+
+if(BUILD_DLL)
+    add_library(${PROJECT_NAME} SHARED src/dllmain.cpp ${EZCS2_SOURCES} ${IMGUI_SOURCES})
+    target_compile_definitions(${PROJECT_NAME} PRIVATE BUILD_DLL)
+else()
+    add_executable(${PROJECT_NAME} src/main.cpp ${EZCS2_SOURCES} ${IMGUI_SOURCES})
+endif()
 
 # 链接库
 target_link_libraries(${PROJECT_NAME}

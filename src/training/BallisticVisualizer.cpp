@@ -13,26 +13,29 @@
 
 namespace ezcs2 {
 
-// 武器后坐力模式数据库
+// 姝﹀櫒鍚庡潗鍔涙ā寮忔暟鎹簱
 static std::vector<RecoilPattern> weaponPatterns = {
-    // AK-47 后坐力模�?(简化版)
+    // AK-47 鍚庡潗鍔涙ā寮?(绠€鍖栫増)
     {17, "AK-47", {
         {0, 0}, {-1, -2}, {-2, -3}, {-2, -5}, {-3, -6}, {-3, -8}, {-4, -9},
         {-4, -10}, {-5, -11}, {-5, -12}, {-6, -13}, {-6, -14}, {-7, -15}
     }, 12, 1.0f},
     
-    // M4A4 后坐力模�?    {23, "M4A4", {
+    // M4A4 鍚庡潗鍔涙ā寮?    {23, "M4A4", {
         {0, 0}, {-1, -1}, {-1, -2}, {-2, -3}, {-2, -4}, {-3, -5}, {-3, -6},
         {-4, -7}, {-4, -8}, {-5, -9}, {-5, -10}
     }, 10, 0.9f},
     
-    // M4A1-S 后坐力模�?    {26, "M4A1-S", {
+    // M4A1-S 鍚庡潗鍔涙ā寮?    {26, "M4A1-S", {
         {0, 0}, {-1, -1}, {-1, -2}, {-2, -3}, {-2, -4}, {-3, -5}, {-3, -6}
     }, 7, 0.85f},
     
-    // Galil AR 后坐力模�?    {22, "Galil AR", {
+    // Galil AR 鍚庡潗鍔涙ā寮?    {22, "Galil AR", {
         {0, 0}, {-1, -2}, {-2, -3}, {-3, -5}, {-4, -6}, {-5, -8}
     }, 6, 1.1f},
+    // Famas 鍚庡潗鍔涙ā寮?    {10, "Famas", {
+        {0, 0}, {0, -1}, {0, -2}, {-1, -3}, {1, -4}, {2, -5}
+    }, 6, 0.9f},
 };
 
 class BallisticVisualizer::Impl {
@@ -42,30 +45,30 @@ public:
     bool enabled = false;
     bool isRecording = false;
     
-    // 当前连射数据
+    // 褰撳墠杩炲皠鏁版嵁
     BallisticData currentData;
     std::deque<BulletPoint> currentBurst;
     std::chrono::steady_clock::time_point burstStartTime;
     int currentShotCount = 0;
     
-    // 历史连射记录
+    // 鍘嗗彶杩炲皠璁板綍
     std::deque<BallisticData> recentSprays;
     
-    // 连射判定阈�?    static constexpr int BURST_COOLDOWN_MS = 500;  // 连射间隔
-    static constexpr int MAX_BURST_SIZE = 30;      // 最大记录子弹数
+    // 杩炲皠鍒ゅ畾闃堝€?    static constexpr int BURST_COOLDOWN_MS = 500;  // 杩炲皠闂撮殧
+    static constexpr int MAX_BURST_SIZE = 30;      // 鏈€澶ц褰曞瓙寮规暟
     
     std::chrono::steady_clock::time_point lastShotTime;
     
-    // 计算理论弹道�?    BulletPoint calculateTheoreticalPoint(int bulletIndex, const RecoilPattern& pattern) {
+    // 璁＄畻鐞嗚寮归亾鐐?    BulletPoint calculateTheoreticalPoint(int bulletIndex, const RecoilPattern& pattern) {
         BulletPoint point;
         point.bulletIndex = bulletIndex;
-        point.time = bulletIndex * 0.1f;  // 假设射�?        
+        point.time = bulletIndex * 0.1f;  // 鍋囪灏勯€?        
         if (bulletIndex < static_cast<int>(pattern.pattern.size())) {
             point.position[0] = pattern.pattern[bulletIndex].first;
             point.position[1] = pattern.pattern[bulletIndex].second;
             point.position[2] = 0;
         } else {
-            // 超出模式范围，使用最后一个点
+            // 瓒呭嚭妯″紡鑼冨洿锛屼娇鐢ㄦ渶鍚庝竴涓偣
             auto& last = pattern.pattern.back();
             point.position[0] = last.first;
             point.position[1] = last.second;
@@ -75,7 +78,7 @@ public:
         return point;
     }
     
-    // 计算实际与理论的偏差
+    // 璁＄畻瀹為檯涓庣悊璁虹殑鍋忓樊
     float calculateDeviation(const std::deque<BulletPoint>& actual, const RecoilPattern& pattern) {
         if (actual.empty() || pattern.pattern.empty()) return 0.0f;
         
@@ -93,9 +96,9 @@ public:
         return count > 0 ? totalDev / count : 0.0f;
     }
     
-    // 计算控枪评分
+    // 璁＄畻鎺ф灙璇勫垎
     float calculateControlScore(float deviation, const RecoilPattern& pattern) {
-        float maxExpectedDev = pattern.pattern.size() * 5.0f;  // 预估最大偏�?        float score = 100.0f * (1.0f - deviation / maxExpectedDev);
+        float maxExpectedDev = pattern.pattern.size() * 5.0f;  // 棰勪及鏈€澶у亸宸?        float score = 100.0f * (1.0f - deviation / maxExpectedDev);
         return std::max(0.0f, std::min(100.0f, score));
     }
 };
@@ -118,18 +121,18 @@ void BallisticVisualizer::update() {
     
     auto now = std::chrono::steady_clock::now();
     
-    // 检测射�?    if (data.isFiring) {
-        // 检查是否是新连�?        auto timeSinceLastShot = std::chrono::duration_cast<std::chrono::milliseconds>(
+    // 妫€娴嬪皠鍑?    if (data.isFiring) {
+        // 妫€鏌ユ槸鍚︽槸鏂拌繛灏?        auto timeSinceLastShot = std::chrono::duration_cast<std::chrono::milliseconds>(
             now - pImpl->lastShotTime).count();
         
         if (timeSinceLastShot > Impl::BURST_COOLDOWN_MS) {
-            // 新连射开�?            if (pImpl->isRecording && !pImpl->currentBurst.empty()) {
-                // 保存上一次连�?                BallisticData completedData = pImpl->currentData;
+            // 鏂拌繛灏勫紑濮?            if (pImpl->isRecording && !pImpl->currentBurst.empty()) {
+                // 淇濆瓨涓婁竴娆¤繛灏?                BallisticData completedData = pImpl->currentData;
                 completedData.actualTrajectory = pImpl->currentBurst;
                 completedData.shotsInBurst = pImpl->currentShotCount;
                 completedData.sprayTime = timeSinceLastShot / 1000.0f;
                 
-                // 计算控枪评分
+                // 璁＄畻鎺ф灙璇勫垎
                 if (!completedData.theoreticalPattern.pattern.empty()) {
                     completedData.deviation = pImpl->calculateDeviation(
                         pImpl->currentBurst, completedData.theoreticalPattern);
@@ -139,29 +142,29 @@ void BallisticVisualizer::update() {
                 
                 pImpl->recentSprays.push_back(completedData);
                 
-                // 限制历史记录数量
+                // 闄愬埗鍘嗗彶璁板綍鏁伴噺
                 while (pImpl->recentSprays.size() > 10) {
                     pImpl->recentSprays.pop_front();
                 }
             }
             
-            // 开始新连射
+            // 寮€濮嬫柊杩炲皠
             pImpl->isRecording = true;
             pImpl->burstStartTime = now;
             pImpl->currentBurst.clear();
             pImpl->currentShotCount = 0;
             
-            // 获取当前武器的后坐力模式
+            // 鑾峰彇褰撳墠姝﹀櫒鐨勫悗鍧愬姏妯″紡
             pImpl->currentData.theoreticalPattern = getPattern(data.weaponIdx);
         }
         
-        // 记录弹着�?        if (pImpl->isRecording && pImpl->currentShotCount < Impl::MAX_BURST_SIZE) {
+        // 璁板綍寮圭潃鐐?        if (pImpl->isRecording && pImpl->currentShotCount < Impl::MAX_BURST_SIZE) {
             BulletPoint point;
             point.bulletIndex = pImpl->currentShotCount;
             
-            // 使用aimPunch作为后坐力偏移的近似
+            // 浣跨敤aimPunch浣滀负鍚庡潗鍔涘亸绉荤殑杩戜技
             point.position[0] = data.aimPunch[1] * 50;  // yaw -> x
-            point.position[1] = -data.aimPunch[0] * 50; // pitch -> y (反向)
+            point.position[1] = -data.aimPunch[0] * 50; // pitch -> y (鍙嶅悜)
             point.position[2] = 0;
             
             auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
@@ -177,14 +180,14 @@ void BallisticVisualizer::update() {
     } else {
         pImpl->currentData.isControlling = false;
         
-        // 连射结束判定
+        // 杩炲皠缁撴潫鍒ゅ畾
         auto timeSinceLastShot = std::chrono::duration_cast<std::chrono::milliseconds>(
             now - pImpl->lastShotTime).count();
         
         if (pImpl->isRecording && timeSinceLastShot > Impl::BURST_COOLDOWN_MS) {
             pImpl->isRecording = false;
             
-            // 保存连射数据
+            // 淇濆瓨杩炲皠鏁版嵁
             if (!pImpl->currentBurst.empty()) {
                 BallisticData completedData = pImpl->currentData;
                 completedData.actualTrajectory = pImpl->currentBurst;
@@ -207,7 +210,7 @@ void BallisticVisualizer::update() {
         }
     }
     
-    // 更新当前数据
+    // 鏇存柊褰撳墠鏁版嵁
     pImpl->currentData.actualTrajectory = pImpl->currentBurst;
     pImpl->currentData.shotsInBurst = pImpl->currentShotCount;
 }
@@ -245,7 +248,7 @@ RecoilPattern BallisticVisualizer::getPattern(int weaponId) const {
             return pattern;
         }
     }
-    // 返回默认模式
+    // 杩斿洖榛樿妯″紡
     return {weaponId, "Unknown", {{0, 0}}, 1, 1.0f};
 }
 
@@ -269,7 +272,7 @@ void BallisticVisualizer::renderBallisticGraph(float width, float height) {
     float centerX = canvasPos.x + canvasSize.x / 2.0f;
     float centerY = canvasPos.y + canvasSize.y / 2.0f;
     
-    // 绘制坐标�?    drawList->AddLine(
+    // 缁樺埗鍧愭爣杞?    drawList->AddLine(
         ImVec2(canvasPos.x, centerY),
         ImVec2(canvasPos.x + canvasSize.x, centerY),
         IM_COL32(100, 100, 100, 255)
@@ -280,7 +283,7 @@ void BallisticVisualizer::renderBallisticGraph(float width, float height) {
         IM_COL32(100, 100, 100, 255)
     );
     
-    // 绘制理论弹道 (绿色)
+    // 缁樺埗鐞嗚寮归亾 (蓝色)
     auto& pattern = pImpl->currentData.theoreticalPattern;
     if (!pattern.pattern.empty()) {
         float scale = 3.0f;
@@ -293,11 +296,11 @@ void BallisticVisualizer::renderBallisticGraph(float width, float height) {
                 centerX + pattern.pattern[i].first * scale,
                 centerY - pattern.pattern[i].second * scale
             );
-            drawList->AddLine(p1, p2, IM_COL32(100, 255, 100, 200), 2.0f);
+            drawList->AddLine(p1, p2, IM_COL32(100, 150, 255, 200), 2.0f);
         }
     }
     
-    // 绘制实际弹道 (红色)
+    // 缁樺埗瀹為檯寮归亾 (绾㈣壊)
     if (pImpl->currentBurst.size() > 1) {
         float scale = 3.0f;
         for (size_t i = 1; i < pImpl->currentBurst.size(); ++i) {
@@ -311,11 +314,11 @@ void BallisticVisualizer::renderBallisticGraph(float width, float height) {
             );
             drawList->AddLine(p1, p2, IM_COL32(255, 100, 100, 255), 2.0f);
             
-            // 绘制�?            drawList->AddCircleFilled(p2, 3.0f, IM_COL32(255, 100, 100, 255));
+            // 缁樺埗鐐?            drawList->AddCircleFilled(p2, 3.0f, IM_COL32(255, 100, 100, 255));
         }
     }
     
-    // 显示统计信息
+    // 鏄剧ず缁熻淇℃伅
     ImGui::Text("Weapon: %s", pattern.weaponName.c_str());
     ImGui::Text("Shots: %d", pImpl->currentShotCount);
     if (pImpl->currentData.controlScore > 0) {
