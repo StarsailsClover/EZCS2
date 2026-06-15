@@ -3,6 +3,7 @@
 #include <imgui_impl_win32.h>
 #include <imgui_impl_dx11.h>
 #include <d3d11.h>
+#include <dwmapi.h>
 #include <tchar.h>
 #include <vector>
 #include <algorithm>
@@ -10,6 +11,7 @@
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "d3dcompiler.lib")
+#pragma comment(lib, "dwmapi.lib")
 
 namespace ezcs2 {
 
@@ -218,7 +220,7 @@ bool UIManager::initialize(HWND gameHwnd) {
     int height = gameRect.bottom - gameRect.top;
     
     pImpl->hwnd = CreateWindowEx(
-        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+        WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
         pImpl->wc.lpszClassName,
         _T("EZCS2"),
         WS_POPUP,
@@ -230,13 +232,18 @@ bool UIManager::initialize(HWND gameHwnd) {
         return false;
     }
     
-    SetLayeredWindowAttributes(pImpl->hwnd, RGB(0, 0, 0), 255, LWA_COLORKEY);
+    // Per requirements: LWA_ALPHA instead of LWA_COLORKEY
+    SetLayeredWindowAttributes(pImpl->hwnd, 0, 255, LWA_ALPHA);
+    
+    // Extend frame into client area for proper DX11 transparency (standard Windows trick)
+    MARGINS margins = { -1 };
+    DwmExtendFrameIntoClientArea(pImpl->hwnd, &margins);
     
     if (pImpl->gameHwnd) {
         RECT rc;
         GetWindowRect(pImpl->gameHwnd, &rc);
         SetWindowPos(pImpl->hwnd, HWND_TOPMOST, rc.left, rc.top, 
-            rc.right - rc.left, rc.bottom - rc.top, SWP_SHOWWINDOW);
+            rc.right - rc.left, rc.bottom - rc.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     }
     
     if (!pImpl->createDeviceD3D(pImpl->hwnd)) {
@@ -289,7 +296,7 @@ void UIManager::shutdown() {
     pImpl->device = nullptr;
 }
 
-void UIManager::render() {
+void UIManager::processMessages() {
     if (!pImpl->device) return;
     
     MSG msg;
@@ -300,13 +307,30 @@ void UIManager::render() {
             pImpl->shouldClose = true;
         }
     }
-    
+}
+
+void UIManager::updateLogic() {
     if (pImpl->gameHwnd && pImpl->visible) {
-        RECT rc;
-        if (GetWindowRect(pImpl->gameHwnd, &rc)) {
-            SetWindowPos(pImpl->hwnd, HWND_TOPMOST, rc.left, rc.top,
-                rc.right - rc.left, rc.bottom - rc.top, SWP_NOACTIVATE);
+        static auto lastSync = std::chrono::steady_clock::now();
+        auto now = std::chrono::steady_clock::now();
+        if (std::chrono::duration_cast<std::chrono::milliseconds>(now - lastSync).count() > 500) {
+            RECT rc;
+            if (GetWindowRect(pImpl->gameHwnd, &rc)) {
+                SetWindowPos(pImpl->hwnd, HWND_TOPMOST, rc.left, rc.top,
+                    rc.right - rc.left, rc.bottom - rc.top, SWP_NOACTIVATE);
+            }
+            lastSync = now;
         }
+    }
+}
+
+void UIManager::render() {
+    if (!pImpl->device || !pImpl->visible) {
+        // If not visible, we still need to sleep a bit or it will burn CPU
+        if (!pImpl->visible) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+        }
+        return;
     }
     
     ImGui_ImplDX11_NewFrame();
@@ -323,7 +347,7 @@ void UIManager::render() {
     pImpl->context->ClearRenderTargetView(pImpl->renderTargetView, clear_color);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
     
-    pImpl->swapChain->Present(1, 0);
+    pImpl->swapChain->Present(1, 0); // VSync on
 }
 
 bool UIManager::isRunning() const {

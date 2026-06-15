@@ -81,11 +81,24 @@ set(IMGUI_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/../dependencies/imgui/backends/imgui_impl_dx11.cpp
 )
 
-# 创建可执行文件
-add_executable(${PROJECT_NAME} ${EZCS2_SOURCES} ${IMGUI_SOURCES})
+# 创建外部可执行文件
+add_executable(${PROJECT_NAME}_External ${EZCS2_SOURCES} ${IMGUI_SOURCES})
 
-# 链接库
-target_link_libraries(${PROJECT_NAME}
+# 创建内部注入 DLL
+add_library(${PROJECT_NAME}_Internal SHARED 
+    src/core/dllmain.cpp
+    src/core/PlayerData.cpp
+    src/utils/MemoryReader.cpp
+    src/training/CounterStrafeTrainer.cpp
+    src/training/PreaimTrainer.cpp
+    src/training/BallisticVisualizer.cpp
+    src/training/AICoach.cpp
+    src/mcp/MCPService.cpp
+    ${IMGUI_SOURCES}
+)
+
+# 外部版本链接库
+target_link_libraries(${PROJECT_NAME}_External
     Threads::Threads
     d3d11
     dxgi
@@ -96,6 +109,20 @@ target_link_libraries(${PROJECT_NAME}
     ws2_32
     winmm
 )
+
+# 内部DLL链接库 (增加MinHook)
+# 注意：这里需要确保你的环境中有MinHook，或者使用git submodule引入
+target_link_libraries(${PROJECT_NAME}_Internal
+    Threads::Threads
+    d3d11
+    dxgi
+    d3dcompiler
+    gdi32
+    winmm
+)
+
+# 定义宏，用于内部模式切换
+target_compile_definitions(${PROJECT_NAME}_Internal PRIVATE EZCS2_INTERNAL)
 
 # Windows特定定义
 if(WIN32)

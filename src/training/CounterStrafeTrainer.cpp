@@ -9,9 +9,10 @@ CounterStrafeTrainer::CounterStrafeTrainer() : enabled_(false) {
     totalShots = 0;
     perfectStops = 0;
     goodStops = 0;
+    insufficientStops = 0;
     movingShots = 0;
     speedSum = 0.0f;
-    wasFiring = false;
+    lastShotsFired = 0;
 }
 
 CounterStrafeTrainer::~CounterStrafeTrainer() = default;
@@ -22,8 +23,8 @@ void CounterStrafeTrainer::initialize(PlayerDataCollector* collector) {
 
 CounterStrafeResult::Quality CounterStrafeTrainer::evaluateStop(float speed) const {
     if (speed < 5.0f) return CounterStrafeResult::Quality::PERFECT;
-    if (speed < 30.0f) return CounterStrafeResult::Quality::GOOD;
-    if (speed < 80.0f) return CounterStrafeResult::Quality::INSUFFICIENT;
+    if (speed < 15.0f) return CounterStrafeResult::Quality::GOOD;
+    if (speed < 30.0f) return CounterStrafeResult::Quality::INSUFFICIENT;
     return CounterStrafeResult::Quality::MOVING;
 }
 
@@ -67,26 +68,29 @@ CounterStrafeResult CounterStrafeTrainer::update() {
     result.horizontalSpeed = data.horizontalSpeed;
     result.wasFiring = data.isFiring;
     
-    if (data.isFiring && !wasFiring) {
+    if (data.shotsFired > lastShotsFired) {
+        // Shot fired
         result.quality = evaluateStop(data.horizontalSpeed);
         result.accuracy = calculateAccuracy(result.quality);
         result.feedback = getFeedbackText(result.quality);
         
-        totalShots++;
-        speedSum += data.horizontalSpeed;
+        // Use delta in case multiple shots were fired between ticks (e.g., low tickrate)
+        int newShots = data.shotsFired - lastShotsFired;
+        totalShots += newShots;
+        speedSum += data.horizontalSpeed * newShots;
         
         switch (result.quality) {
             case CounterStrafeResult::Quality::PERFECT:
-                perfectStops++;
+                perfectStops += newShots;
                 break;
             case CounterStrafeResult::Quality::GOOD:
-                goodStops++;
+                goodStops += newShots;
                 break;
             case CounterStrafeResult::Quality::INSUFFICIENT:
-                // insufficientStops++;
+                insufficientStops += newShots;
                 break;
             case CounterStrafeResult::Quality::MOVING:
-                movingShots++;
+                movingShots += newShots;
                 break;
         }
         
@@ -97,23 +101,29 @@ CounterStrafeResult CounterStrafeTrainer::update() {
         }
     } else {
         result.quality = evaluateStop(data.horizontalSpeed);
-        result.accuracy = data.horizontalSpeed < 80.0f ? 
-            (100.0f - data.horizontalSpeed) : 0.0f;
+        result.accuracy = data.horizontalSpeed < 30.0f ? 
+            (100.0f - data.horizontalSpeed * (100.0f/30.0f)) : 0.0f;
         
         if (data.horizontalSpeed < 5.0f) {
             result.feedback = "Ready to shoot";
-        } else if (data.horizontalSpeed < 30.0f) {
+        } else if (data.horizontalSpeed < 15.0f) {
             result.feedback = "Almost stopped";
         } else {
             result.feedback = "Moving...";
         }
     }
     
-    wasFiring = data.isFiring;
+    // reset shotsFired tracking if player respawns or new round
+    if (data.shotsFired < lastShotsFired) {
+        lastShotsFired = data.shotsFired;
+    } else {
+        lastShotsFired = data.shotsFired;
+    }
     
     result.totalShots = totalShots;
     result.perfectStops = perfectStops;
     result.goodStops = goodStops;
+    result.insufficientStops = insufficientStops;
     result.movingShots = movingShots;
     result.averageSpeed = totalShots > 0 ? speedSum / totalShots : 0.0f;
     
@@ -137,6 +147,7 @@ CounterStrafeResult CounterStrafeTrainer::getStats() const {
     result.totalShots = totalShots;
     result.perfectStops = perfectStops;
     result.goodStops = goodStops;
+    result.insufficientStops = insufficientStops;
     result.movingShots = movingShots;
     result.averageSpeed = totalShots > 0 ? speedSum / totalShots : 0.0f;
     
@@ -152,9 +163,7 @@ CounterStrafeResult CounterStrafeTrainer::getStats() const {
             result.quality = CounterStrafeResult::Quality::INSUFFICIENT;
         }
         
-        result.accuracy = (perfectStops * 100.0f + goodStops * 80.0f +
-                          (totalShots - perfectStops - goodStops - movingShots) * 50.0f + 
-                          movingShots * 20.0f) / totalShots;
+        result.accuracy = static_cast<float>(perfectStops + goodStops) / totalShots * 100.0f;
     }
     
     return result;

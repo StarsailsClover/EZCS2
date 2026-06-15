@@ -24,13 +24,14 @@ struct CounterStrafeResult {
     int totalShots;
     int perfectStops;
     int goodStops;
+    int insufficientStops;
     int movingShots;
     float averageSpeed;
     
     CounterStrafeResult() : 
         quality(Quality::MOVING), accuracy(0.0f), 
         horizontalSpeed(0.0f), wasFiring(false),
-        totalShots(0), perfectStops(0), goodStops(0), 
+        totalShots(0), perfectStops(0), goodStops(0), insufficientStops(0),
         movingShots(0), averageSpeed(0.0f) {}
 };
 
@@ -55,10 +56,12 @@ private:
     int totalShots;
     int perfectStops;
     int goodStops;
+    int insufficientStops;
     int movingShots;
     float speedSum;
     
-    bool wasFiring;
+    // Internal state
+    int lastShotsFired;
     std::chrono::steady_clock::time_point lastShotTime;
     
     CounterStrafeResult::Quality evaluateStop(float speed) const;

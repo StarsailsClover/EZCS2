@@ -61,12 +61,22 @@ public:
      */
     template<typename T>
     bool read(uintptr_t address, T& value) const {
+        if (!address) return false;
+#ifdef EZCS2_INTERNAL
+        // Internal memory reading
+        if (IsBadReadPtr(reinterpret_cast<const void*>(address), sizeof(T))) {
+            return false;
+        }
+        value = *reinterpret_cast<T*>(address);
+        return true;
+#else
         if (!processHandle_ || processHandle_ == INVALID_HANDLE_VALUE) {
             return false;
         }
         SIZE_T bytesRead = 0;
         return ReadProcessMemory(processHandle_, reinterpret_cast<LPCVOID>(address),
                                 &value, sizeof(T), &bytesRead) && bytesRead == sizeof(T);
+#endif
     }
 
     /**

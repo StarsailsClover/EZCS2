@@ -1,4 +1,5 @@
 #include "MemoryReader.hpp"
+#include <offsets.hpp>
 #include <TlHelp32.h>
 #include <Psapi.h>
 #include <iostream>
@@ -72,13 +73,17 @@ uintptr_t MemoryReader::getModuleBase(const std::wstring& moduleName) const {
 }
 
 uintptr_t MemoryReader::getLocalPlayerPawn() const {
-    // Simplified - would need actual offset from cs2-dumper
-    return 0;
+    if (!clientBase_) return 0;
+    uintptr_t pawn = 0;
+    read(clientBase_ + cs2_dumper::offsets::client_dll::dwLocalPlayerPawn, pawn);
+    return pawn;
 }
 
 uintptr_t MemoryReader::getLocalPlayerController() const {
-    // Simplified
-    return 0;
+    if (!clientBase_) return 0;
+    uintptr_t controller = 0;
+    read(clientBase_ + cs2_dumper::offsets::client_dll::dwLocalPlayerController, controller);
+    return controller;
 }
 
 // getClientBase already defined in header

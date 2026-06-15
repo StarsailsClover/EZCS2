@@ -40,12 +40,14 @@ public:
      * @param provider 返回当前游戏状态的回调
      */
     void setGameStateProvider(std::function<std::string()> provider);
+    void setTrainingStatsProvider(std::function<std::string()> provider);
+    void setEventSubscriptionProvider(std::function<std::string()> provider);
 
     /**
      * @brief 设置消息发送处理器
      * @param handler 处理发送到游戏中的消息
      */
-    void setMessageHandler(std::function<void(const std::string&)> handler);
+    void setMessageHandler(std::function<void(const std::string&, int, float)> handler);
 
 private:
     class Impl;

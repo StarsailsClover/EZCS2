@@ -37,7 +37,9 @@ public:
     /**
      * @brief 渲染一帧
      */
+    void updateLogic();
     void render();
+    void processMessages();
 
     /**
      * @brief 检查是否运行
