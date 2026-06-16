@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EZCS2 训练仪表盘</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #1a1a2e;
+            color: #eee;
+            min-height: 100vh;
+        }
+        
+        .header {
+            background: #16213e;
+            padding: 20px;
+            text-align: center;
+            border-bottom: 3px solid #0f3460;
+        }
+        
+        .header h1 {
+            color: #e94560;
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+        
+        .header p {
+            color: #888;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+        
+        .stat-card {
+            background: #16213e;
+            border-radius: 10px;
+            padding: 20px;
+            border: 1px solid #0f3460;
+            transition: transform 0.2s;
+        }
+        
+        .stat-card:hover {
+            transform: translateY(-5px);
+            border-color: #e94560;
+        }
+        
+        .stat-card h3 {
+            color: #888;
+            font-size: 0.9em;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+        }
+        
+        .stat-value {
+            font-size: 2em;
+            font-weight: bold;
+            color: #e94560;
+        }
+        
+        .stat-subtitle {
+            color: #666;
+            font-size: 0.85em;
+            margin-top: 5px;
+        }
+        
+        .chart-container {
+            background: #16213e;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+            border: 1px solid #0f3460;
+        }
+        
+        .chart-container h2 {
+            color: #e94560;
+            margin-bottom: 15px;
+            font-size: 1.3em;
+        }
+        
+        canvas {
+            width: 100% !important;
+            height: 300px !important;
+        }
+        
+        .sessions-table {
+            width: 100%;
+            border-collapse: collapse;
+            background: #16213e;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        
+        .sessions-table th,
+        .sessions-table td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #0f3460;
+        }
+        
+        .sessions-table th {
+            background: #0f3460;
+            color: #e94560;
+            font-weight: 600;
+        }
+        
+        .sessions-table tr:hover {
+            background: #1a1a2e;
+        }
+        
+        .score-good { color: #4ade80; }
+        .score-medium { color: #fbbf24; }
+        .score-bad { color: #f87171; }
+        
+        .refresh-btn {
+            background: #e94560;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1em;
+            transition: background 0.2s;
+            margin-bottom: 20px;
+        }
+        
+        .refresh-btn:hover {
+            background: #c73e54;
+        }
+        
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #888;
+        }
+        
+        .error {
+            background: #f87171;
+            color: white;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+        }
+        
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background: #0f3460;
+            border-radius: 4px;
+            overflow: hidden;
+            margin-top: 8px;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #4ade80, #22c55e);
+            transition: width 0.3s;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>🎯 EZCS2 训练仪表盘</h1>
+        <p>Counter-Strike 2 技能分析与训练数据</p>
+    </div>
+    
+    <div class="container">
+        <button class="refresh-btn" onclick="loadData()">🔄 刷新数据</button>
+        
+        <div id="error-container"></div>
+        
+        <div class="stats-grid" id="stats-grid">
+            <div class="stat-card">
+                <h3>总训练时长</h3>
+                <div class="stat-value" id="total-time">--</div>
+                <div class="stat-subtitle">小时</div>
+            </div>
+            <div class="stat-card">
+                <h3>急停准确率</h3>
+                <div class="stat-value" id="cs-accuracy">--</div>
+                <div class="stat-subtitle">%</div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="cs-progress" style="width: 0%"></div>
+                </div>
+            </div>
+            <div class="stat-card">
+                <h3>预瞄准确率</h3>
+                <div class="stat-value" id="preaim-accuracy">--</div>
+                <div class="stat-subtitle">%</div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="preaim-progress" style="width: 0%"></div>
+                </div>
+            </div>
+            <div class="stat-card">
+                <h3>总击杀数</h3>
+                <div class="stat-value" id="total-kills">--</div>
+                <div class="stat-subtitle">K/D: <span id="kd-ratio">--</span></div>
+            </div>
+        </div>
+        
+        <div class="chart-container">
+            <h2>📈 训练进度趋势</h2>
+            <canvas id="trend-chart"></canvas>
+        </div>
+        
+        <div class="chart-container">
+            <h2>🎯 急停质量分布</h2>
+            <canvas id="cs-chart"></canvas>
+        </div>
+        
+        <div class="chart-container">
+            <h2>📊 最近训练会话</h2>
+            <table class="sessions-table" id="sessions-table">
+                <thead>
+                    <tr>
+                        <th>时间</th>
+                        <th>时长</th>
+                        <th>急停评分</th>
+                        <th>预瞄评分</th>
+                        <th>击杀/死亡</th>
+                    </tr>
+                </thead>
+                <tbody id="sessions-body">
+                    <tr><td colspan="5" class="loading">加载中...</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+    
+    <script>
+        // 简单的图表绘制函数
+        function drawLineChart(canvasId, labels, data, color) {
+            const canvas = document.getElementById(canvasId);
+            const ctx = canvas.getContext('2d');
+            canvas.width = canvas.offsetWidth;
+            canvas.height = 300;
+            
+            const padding = 40;
+            const chartWidth = canvas.width - padding * 2;
+            const chartHeight = canvas.height - padding * 2;
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // 绘制网格
+            ctx.strokeStyle = '#0f3460';
+            ctx.lineWidth = 1;
+            for (let i = 0; i <= 5; i++) {
+                const y = padding + (chartHeight / 5) * i;
+                ctx.beginPath();
+                ctx.moveTo(padding, y);
+                ctx.lineTo(padding + chartWidth, y);
+                ctx.stroke();
+            }
+            
+            if (data.length === 0) return;
+            
+            // 绘制数据线
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            
+            const maxValue = Math.max(...data) * 1.1;
+            const xStep = chartWidth / (data.length - 1);
+            
+            data.forEach((value, index) => {
+                const x = padding + index * xStep;
+                const y = padding + chartHeight - (value / maxValue) * chartHeight;
+                
+                if (index === 0) {
+                    ctx.moveTo(x, y);
+                } else {
+                    ctx.lineTo(x, y);
+                }
+            });
+            
+            ctx.stroke();
+            
+            // 绘制数据点
+            ctx.fillStyle = color;
+            data.forEach((value, index) => {
+                const x = padding + index * xStep;
+                const y = padding + chartHeight - (value / maxValue) * chartHeight;
+                ctx.beginPath();
+                ctx.arc(x, y, 5, 0, Math.PI * 2);
+                ctx.fill();
+            });
+        }
+        
+        function drawBarChart(canvasId, labels, data, colors) {
+            const canvas = document.getElementById(canvasId);
+            const ctx = canvas.getContext('2d');
+            canvas.width = canvas.offsetWidth;
+            canvas.height = 300;
+            
+            const padding = 40;
+            const chartWidth = canvas.width - padding * 2;
+            const chartHeight = canvas.height - padding * 2;
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            if (data.length === 0) return;
+            
+            const maxValue = Math.max(...data) * 1.1;
+            const barWidth = chartWidth / data.length * 0.6;
+            const spacing = chartWidth / data.length;
+            
+            data.forEach((value, index) => {
+                const x = padding + index * spacing + (spacing - barWidth) / 2;
+                const barHeight = (value / maxValue) * chartHeight;
+                const y = padding + chartHeight - barHeight;
+                
+                ctx.fillStyle = colors[index] || '#e94560';
+                ctx.fillRect(x, y, barWidth, barHeight);
+                
+                // 标签
+                ctx.fillStyle = '#888';
+                ctx.font = '12px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText(labels[index] || '', x + barWidth / 2, padding + chartHeight + 20);
+            });
+        }
+        
+        async function loadData() {
+            try {
+                // 加载统计数据
+                const statsResponse = await fetch('/api/stats');
+                if (!statsResponse.ok) throw new Error('Failed to load stats');
+                const stats = await statsResponse.json();
+                
+                document.getElementById('total-time').textContent = (stats.totalTimeHours || 0).toFixed(1);
+                document.getElementById('cs-accuracy').textContent = (stats.csAccuracy || 0).toFixed(1);
+                document.getElementById('preaim-accuracy').textContent = (stats.preaimAccuracy || 0).toFixed(1);
+                document.getElementById('total-kills').textContent = stats.totalKills || 0;
+                document.getElementById('kd-ratio').textContent = (stats.kdRatio || 0).toFixed(2);
+                
+                document.getElementById('cs-progress').style.width = (stats.csAccuracy || 0) + '%';
+                document.getElementById('preaim-progress').style.width = (stats.preaimAccuracy || 0) + '%';
+                
+                // 加载会话列表
+                const sessionsResponse = await fetch('/api/sessions');
+                if (!sessionsResponse.ok) throw new Error('Failed to load sessions');
+                const sessions = await sessionsResponse.json();
+                
+                renderSessions(sessions);
+                
+                // 绘制图表
+                drawLineChart('trend-chart', 
+                    sessions.map(s => s.date).reverse(),
+                    sessions.map(s => s.csScore).reverse(),
+                    '#e94560'
+                );
+                
+                drawBarChart('cs-chart',
+                    ['完美', '良好', '不足', '移动'],
+                    [stats.perfectStops, stats.goodStops, stats.insufficientStops, stats.movingShots],
+                    ['#4ade80', '#fbbf24', '#f87171', '#94a3b8']
+                );
+                
+            } catch (error) {
+                document.getElementById('error-container').innerHTML = 
+                    `<div class="error">Error: ${error.message}</div>`;
+            }
+        }
+        
+        function renderSessions(sessions) {
+            const tbody = document.getElementById('sessions-body');
+            tbody.innerHTML = '';
+            
+            if (sessions.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="5" style="text-align: center; padding: 20px;">暂无数据</td></tr>';
+                return;
+            }
+            
+            sessions.forEach(session => {
+                const row = document.createElement('tr');
+                
+                const csClass = session.csScore >= 80 ? 'score-good' : 
+                               session.csScore >= 50 ? 'score-medium' : 'score-bad';
+                const preaimClass = session.preaimAccuracy >= 80 ? 'score-good' :
+                                   session.preaimAccuracy >= 50 ? 'score-medium' : 'score-bad';
+                
+                row.innerHTML = `
+                    <td>${new Date(session.startTime).toLocaleString()}</td>
+                    <td>${Math.floor(session.durationSeconds / 60)}:${(session.durationSeconds % 60).toString().padStart(2, '0')}</td>
+                    <td class="${csClass}">${session.csScore.toFixed(1)}%</td>
+                    <td class="${preaimClass}">${session.preaimAccuracy.toFixed(1)}%</td>
+                    <td>${session.kills}/${session.deaths}</td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+        
+        // 页面加载时自动加载数据
+        window.onload = loadData;
+        
+        // 每30秒自动刷新
+        setInterval(loadData, 30000);
+    </script>
+</body>
+</html>
