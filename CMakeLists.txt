@@ -93,6 +93,7 @@ set(EZCS2_SOURCES
     src/ui/UIManager.cpp
     src/mcp/MCPService.cpp
     src/core/DatabaseManager.cpp
+    src/web/WebDashboard.cpp
 )
 
 # 创建外部可执行文件

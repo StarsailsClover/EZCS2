@@ -62,6 +62,17 @@ public:
     void setStatsProvider(std::function<std::string()> provider);
 
     /**
+     * @brief 设置实时数据提供者（GSI 快照 JSON）
+     */
+    void setLiveProvider(std::function<std::string()> provider);
+
+    /**
+     * @brief 设置评分数据提供者（rating + rating_status JSON）
+     *        当事件级数据不足时应返回 {"rating":null,"rating_status":"insufficient_event_data"}
+     */
+    void setRatingProvider(std::function<std::string()> provider);
+
+    /**
      * @brief 刷新数据
      */
     void refreshData();

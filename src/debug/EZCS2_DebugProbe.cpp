@@ -1,3 +1,6 @@
+// EZCS2 DebugProbe Module - Diagnostic Tool
+// Features: Module enumeration, window detection, heartbeat logging
+
 #ifdef _WIN32
 
 #include <windows.h>
@@ -9,6 +12,13 @@
 #include <mutex>
 #include <ctime>
 #include <iomanip>
+#include <vector>
+#include <sstream>
+#include <iostream>
+
+#include "../common/Logger.hpp"
+
+#pragma comment(lib, "psapi.lib")
 
 namespace ezcs2 {
 namespace debug {
@@ -24,8 +34,8 @@ public:
         if (running_) return;
         running_ = true;
         
-        Log("=== Debug Probe Started ===");
-        Log("Process ID: " + std::to_string(GetCurrentProcessId()));
+        LOG_INFO("=== Debug Probe Started ===");
+        LOG_INFO("Process ID: " + std::to_string(GetCurrentProcessId()));
         
         EnumerateModules();
         DetectWindows();
@@ -41,25 +51,11 @@ public:
             heartbeatThread_.join();
         }
         
-        Log("=== Debug Probe Stopped ===");
+        LOG_INFO("=== Debug Probe Stopped ===");
     }
 
     void Log(const std::string& message) {
-        std::lock_guard<std::mutex> lock(logMutex_);
-        
-        // 由于Linux沙箱环境可能没有C盘写入权限，此处优先尝试写入当前目录
-        // 若写入失败则回退到 C:\ezcs2_probe.log（以满足题目要求）
-        std::ofstream file("ezcs2_probe.log", std::ios::app);
-        if (!file.is_open()) {
-            file.open("C:\\ezcs2_probe.log", std::ios::app);
-        }
-        
-        if (file.is_open()) {
-            auto now = std::chrono::system_clock::now();
-            auto time_t_now = std::chrono::system_clock::to_time_t(now);
-            file << "[" << std::put_time(std::localtime(&time_t_now), "%Y-%m-%d %H:%M:%S") << "] "
-                 << message << std::endl;
-        }
+        LOG_INFO("[Probe] " + message);
     }
 
 private:
@@ -67,66 +63,141 @@ private:
     ~DebugProbe() { Stop(); }
 
     void EnumerateModules() {
-        Log("--- Modules ---");
+        LOG_INFO("--- Enumerating Loaded Modules ---");
+        
         HMODULE hMods[1024];
-        HANDLE hProcess = GetCurrentProcess();
         DWORD cbNeeded;
-
+        
+        HANDLE hProcess = GetCurrentProcess();
+        
         if (EnumProcessModules(hProcess, hMods, sizeof(hMods), &cbNeeded)) {
-            for (unsigned int i = 0; i < (cbNeeded / sizeof(HMODULE)); i++) {
-                char szModName[MAX_PATH];
-                if (GetModuleFileNameExA(hProcess, hMods[i], szModName, sizeof(szModName) / sizeof(char))) {
-                    Log(std::string("Module: ") + szModName);
+            int modCount = cbNeeded / sizeof(HMODULE);
+            LOG_INFO("Total modules: " + std::to_string(modCount));
+            
+            for (int i = 0; i < modCount && i < 50; i++) {
+                char modName[MAX_PATH];
+                if (GetModuleFileNameExA(hProcess, hMods[i], modName, sizeof(modName))) {
+                    std::string name = modName;
+                    size_t pos = name.find_last_of("\\");
+                    if (pos != std::string::npos) {
+                        name = name.substr(pos + 1);
+                    }
+                    
+                    // Get module info
+                    MODULEINFO modInfo;
+                    if (GetModuleInformation(hProcess, hMods[i], &modInfo, sizeof(modInfo))) {
+                        std::stringstream ss;
+                        ss << "  " << name 
+                           << " [Base: 0x" << std::hex << (uintptr_t)modInfo.lpBaseOfDll
+                           << ", Size: 0x" << modInfo.SizeOfImage << std::dec << "]";
+                        LOG_INFO(ss.str());
+                    }
                 }
             }
         }
+        
+        CloseHandle(hProcess);
     }
 
     void DetectWindows() {
-        Log("--- Windows ---");
-        EnumWindows([](HWND hwnd, LPARAM lParam) -> BOOL {
-            DWORD processId;
-            GetWindowThreadProcessId(hwnd, &processId);
-            if (processId == GetCurrentProcessId()) {
-                char title[256];
-                GetWindowTextA(hwnd, title, sizeof(title));
-                if (strlen(title) > 0) {
-                    auto* probe = reinterpret_cast<DebugProbe*>(lParam);
-                    probe->Log(std::string("Window found: ") + title);
-                }
+        LOG_INFO("--- Enumerating Windows ---");
+        
+        struct EnumData {
+            std::vector<std::string> windows;
+            int count;
+        };
+        
+        EnumData data;
+        data.count = 0;
+        
+        auto callback = [](HWND hwnd, LPARAM lParam) -> BOOL {
+            EnumData* d = reinterpret_cast<EnumData*>(lParam);
+            
+            char title[256];
+            char className[256];
+            GetWindowTextA(hwnd, title, sizeof(title));
+            GetClassNameA(hwnd, className, sizeof(className));
+            
+            if (strlen(title) > 0 && IsWindowVisible(hwnd)) {
+                std::stringstream ss;
+                ss << "  [" << std::dec << d->count << "] " 
+                   << "Title: \"" << title << "\""
+                   << " Class: \"" << className << "\""
+                   << " Handle: 0x" << std::hex << (uintptr_t)hwnd;
+                d->windows.push_back(ss.str());
+                d->count++;
             }
             return TRUE;
-        }, reinterpret_cast<LPARAM>(this));
+        };
+        
+        EnumWindows(callback, reinterpret_cast<LPARAM>(&data));
+        
+        LOG_INFO("Found " + std::to_string(data.count) + " visible windows");
+        for (const auto& win : data.windows) {
+            LOG_INFO(win);
+        }
     }
 
     void HeartbeatLoop() {
+        int beatCount = 0;
         while (running_) {
-            Log("Heartbeat: Probe is active.");
-            std::this_thread::sleep_for(std::chrono::seconds(10));
+            std::this_thread::sleep_for(std::chrono::seconds(5));
+            if (!running_) break;
+            
+            beatCount++;
+            LOG_INFO("Heartbeat [" + std::to_string(beatCount) + "] - Process alive");
+            
+            // Check if CS2 window exists
+            HWND cs2Hwnd = FindWindowA("SDL_app", "Counter-Strike 2");
+            if (!cs2Hwnd) {
+                cs2Hwnd = FindWindowA(NULL, "Counter-Strike 2");
+            }
+            
+            if (cs2Hwnd) {
+                LOG_INFO("CS2 window detected: 0x" + std::to_string(reinterpret_cast<uintptr_t>(cs2Hwnd)));
+            }
         }
     }
 
     bool running_;
     std::thread heartbeatThread_;
-    std::mutex logMutex_;
 };
 
 } // namespace debug
 } // namespace ezcs2
 
-// DLL 入口点
-BOOL APIENTRY DllMain(HMODULE hModule, DWORD  ul_reason_for_call, LPVOID lpReserved) {
-    switch (ul_reason_for_call) {
-    case DLL_PROCESS_ATTACH:
+using namespace ezcs2::debug;
+
+// Export functions for external control
+extern "C" __declspec(dllexport) void StartDebugProbe() {
+    DebugProbe::GetInstance().Start();
+}
+
+extern "C" __declspec(dllexport) void StopDebugProbe() {
+    DebugProbe::GetInstance().Stop();
+}
+
+extern "C" __declspec(dllexport) void SetProbeLogDirectory(const char* logDir) {
+    if (logDir) {
+        LOG_INIT("DebugProbe", std::string(logDir));
+    }
+}
+
+BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
+    if (ul_reason_for_call == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hModule);
-        ezcs2::debug::DebugProbe::GetInstance().Start();
-        break;
-    case DLL_PROCESS_DETACH:
-        ezcs2::debug::DebugProbe::GetInstance().Stop();
-        break;
-    case DLL_THREAD_ATTACH:
-    case DLL_THREAD_DETACH:
-        break;
+        
+        // Initialize logger with default path
+        LOG_INIT("DebugProbe", "");
+        LOG_INFO("DebugProbe DLL attached to process");
+        LOG_INFO("Process ID: " + std::to_string(GetCurrentProcessId()));
+        
+        // Start automatically
+        DebugProbe::GetInstance().Start();
+    } else if (ul_reason_for_call == DLL_PROCESS_DETACH) {
+        LOG_INFO("DebugProbe DLL detached from process");
+        DebugProbe::GetInstance().Stop();
+        LOG_SHUTDOWN();
     }
     return TRUE;
 }

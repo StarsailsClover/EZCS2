@@ -37,6 +37,10 @@ struct CounterStrafeResult {
 };
 
 class CounterStrafeTrainer {
+private:
+    class Impl;
+    Impl* pImpl;
+
 public:
     CounterStrafeTrainer();
     ~CounterStrafeTrainer();
@@ -45,27 +49,11 @@ public:
     CounterStrafeResult update();
     void resetStats();
     void setResultCallback(std::function<void(const CounterStrafeResult&)> callback);
-    void setEnabled(bool enabled) { enabled_ = enabled; }
-    bool isEnabled() const { return enabled_; }
+    void setEnabled(bool enabled);
+    bool isEnabled() const;
     CounterStrafeResult getStats() const;
 
 private:
-    PlayerDataCollector* dataCollector_;
-    std::function<void(const CounterStrafeResult&)> callback_;
-    bool enabled_;
-    mutable std::mutex statsMutex_;
-
-    int totalShots;
-    int perfectStops;
-    int goodStops;
-    int insufficientStops;
-    int movingShots;
-    float speedSum;
-
-    // Internal state
-    int lastShotsFired;
-    std::chrono::steady_clock::time_point lastShotTime;
-
     CounterStrafeResult::Quality evaluateStop(float speed) const;
     std::string getFeedbackText(CounterStrafeResult::Quality quality) const;
     float calculateAccuracy(CounterStrafeResult::Quality quality) const;

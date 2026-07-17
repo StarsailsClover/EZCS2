@@ -5,6 +5,9 @@
 #include <memory>
 #include <functional>
 
+// Forward declaration for sqlite3
+struct sqlite3;
+
 namespace ezcs2 {
 
 /**
@@ -15,7 +18,7 @@ struct TrainingSession {
     std::string startTime;
     std::string endTime;
     int durationSeconds;
-    
+
     // 急停统计
     int totalShots;
     int perfectStops;
@@ -23,12 +26,12 @@ struct TrainingSession {
     int movingShots;
     float averageSpeed;
     float csScore;
-    
+
     // 预瞄统计
     float preaimAccuracy;
     float averageDeviation;
     int preaimChecks;
-    
+
     // 回合数据
     int roundsPlayed;
     int kills;
@@ -47,7 +50,7 @@ struct ShotRecord {
     float viewAngles[2];
     float horizontalSpeed;
     bool wasMoving;
-    float deviation;  // 准星偏差
+    float deviation;
     int weaponId;
 };
 
@@ -55,9 +58,18 @@ struct ShotRecord {
  * @brief SQLite数据库管理器
  */
 class DatabaseManager {
+private:
+    sqlite3* db;
+
 public:
     DatabaseManager();
     ~DatabaseManager();
+
+    /**
+     * @brief 检查数据库是否已初始化
+     * @return 是否已初始化
+     */
+    bool isInitialized() const;
 
     /**
      * @brief 初始化数据库
@@ -106,20 +118,25 @@ public:
     std::vector<ShotRecord> getShots(int sessionId);
 
     /**
-     * @brief 获取统计数据
-     * @return 总体统计
+     * @brief 获取统计数据摘要
+     * @return 统计数据
      */
-    TrainingSession getOverallStats();
+    TrainingSession getStatsSummary();
+
+    /**
+     * @brief 导出数据到CSV
+     * @param sessionId 会话ID
+     * @param filepath 文件路径
+     * @return 是否成功
+     */
+    bool exportToCSV(int sessionId, const std::string& filepath);
 
     /**
      * @brief 删除旧数据
-     * @param daysToKeep 保留天数
+     * @param daysAgo 删除多少天前的数据
+     * @return 删除的记录数
      */
-    void cleanupOldData(int daysToKeep = 30);
-
-private:
-    class Impl;
-    Impl* pImpl;
+    int cleanupOldData(int daysAgo);
 };
 
 } // namespace ezcs2
