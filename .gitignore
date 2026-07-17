@@ -34,3 +34,9 @@ imgui.ini
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Third-party reference resources (kept local, not project code)
+en1gmaReferences/
+*.zip
+*.dat
+__MACOSX/
