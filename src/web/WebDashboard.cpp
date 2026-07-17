@@ -339,6 +339,7 @@ struct WebDashboardData {
     std::function<std::string()> statsProvider;
     std::function<std::string()> liveProvider;     // GSI 实时 snapshot JSON
     std::function<std::string()> ratingProvider;   // rating + rating_status JSON
+    std::function<std::string(const std::string&)> demoParseProvider; // 触发 Demo 解析
     std::string dashboardHtml;
 };
 
@@ -394,6 +395,7 @@ bool WebDashboard::start(int port) {
     auto& sessp = pImpl->data.sessionProvider;
     auto& shotp = pImpl->data.shotProvider;
     auto& livep = pImpl->data.liveProvider;
+    auto& demop = pImpl->data.demoParseProvider;
     auto& ratingp = pImpl->data.ratingProvider;
 
     server.Get("/", [&html](const httplib::Request&, httplib::Response& res) {
@@ -410,6 +412,37 @@ bool WebDashboard::start(int port) {
     server.Get("/api/rating", [&ratingp](const httplib::Request&, httplib::Response& res) {
         std::string body = ratingp ? ratingp() : std::string("{\"rating\":null,\"rating_status\":\"insufficient_event_data\"}");
         res.set_content(body, "application/json");
+    });
+
+    // 触发 Demo 解析：POST /api/rating/parse  body: {"demo_path":"..."}
+    // 解析完成后立即重新计算 D-S++ 评分并返回最新 rating JSON
+    server.Post("/api/rating/parse", [&demop, &ratingp](const httplib::Request& req, httplib::Response& res) {
+        if (!demop) {
+            res.status = 503;
+            res.set_content("{\"rating\":null,\"rating_status\":\"insufficient_event_data\","
+                           "\"parse_status\":\"demo_provider_not_configured\"}", "application/json");
+            return;
+        }
+        std::string demoPath;
+        try {
+            json body = json::parse(req.body);
+            demoPath = body.value("demo_path", "");
+        } catch (...) {
+            res.status = 400;
+            res.set_content("{\"error\":\"invalid json body\"}", "application/json");
+            return;
+        }
+        if (demoPath.empty()) {
+            res.status = 400;
+            res.set_content("{\"error\":\"demo_path required\"}", "application/json");
+            return;
+        }
+        std::string result = demop(demoPath);
+        if (result.empty() && ratingp) {
+            // 解析成功，返回最新评分
+            result = ratingp();
+        }
+        res.set_content(result, "application/json");
     });
 
     // 综合统计
@@ -529,6 +562,10 @@ void WebDashboard::setLiveProvider(std::function<std::string()> provider) {
 
 void WebDashboard::setRatingProvider(std::function<std::string()> provider) {
     pImpl->data.ratingProvider = provider;
+}
+
+void WebDashboard::setDemoParseProvider(std::function<std::string(const std::string&)> provider) {
+    pImpl->data.demoParseProvider = provider;
 }
 
 void WebDashboard::refreshData() {}

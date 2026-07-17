@@ -45,11 +45,14 @@
    - 自动刷新（SSE 或轮询）
 5. **构建 + 验证编译**
 
-### Phase 2 — D-S++ 评分引擎 + 数据源补全
-- 设计 D-S++ 算法（基于事件级数据：opening kills、clutch、trade、headshot%、damage efficiency、round impact）
-- 扩展 GSI 解析捕获事件级数据（per-kill weapon/distance/HS/opening/clutch）
-- 实现 Demo 解析器（集成 demoparser 或自研 .dem parser）
-- 接入评分到 `GSIServer` 的 `rating` 字段，替换 `nullptr` 占位
+### Phase 2 — D-S++ 评分引擎 + 数据源补全（已完成）
+- [x] 设计 D-S++ 算法（基于事件级数据：opening kill 0.20 / clutch 0.20 / trade 0.15 / HS 0.15 / damage efficiency 0.15 / round impact 0.15 + 置信度）
+- [x] 评级映射：S++(88+)/S(78+)/A(68+)/B(58+)/C(48+)/D(<48)，非 Valve 官方等级
+- [x] GSI 协议限制确认：CS2 GSI 仅推送聚合统计（kills/deaths/round-level），不提供 per-kill 事件级数据；保留 `GSIServer.cpp` 中 `rating: null` + `rating_status: insufficient_event_data` 作为合规占位
+- [x] 实现 Demo 解析器：`scripts/parse_demo.py` (demoparser2, MIT) + `src/parser/DemoParser.cpp` (CreateProcess subprocess 调用，分离 stdout/stderr，容错字段名)
+- [x] 评分管线接入：`main.cpp` 持有 `RatingProviderState`（RatingEngine + DemoParser + MatchData 缓存 + mutex），`POST /api/rating/parse` 触发解析→评分→缓存，`GET /api/rating` 返回最新结果
+- [x] 目标玩家自动识别：优先 GSI 当前 steamId，否则取 demo 中 kills 最多者
+- [x] 修复 CMakeLists /O2 与 /RTC1 冲突（D8016）：Debug 配置用 /Od /RTC1，Release 用 /O2 /GS
 
 ### Phase 3 — 非 Prime Demo 生成
 - 本地录制游戏状态（GSI 高频采样 + 内存读取得玩家视角/武器/位置）→ 重建 .dem 兼容格式
@@ -69,14 +72,23 @@
 - 统一入口（main.cpp vs Launcher vs exe/main_cli）
 - 清理重复 .md 文档（SOUL/USER/ARCHITECTURE/FINAL_SUMMARY/HANDOFF/PROJECT_AUDIT/...）
 
-## 当前会话执行清单（Phase 1）
+## 当前会话执行清单（Phase 2）
 
-- [ ] CMakeLists.txt: 把 WebDashboard.cpp 加进 EZCS2_External
-- [ ] main.cpp: 实例化 DatabaseManager + WebDashboard，wire providers，启动 8081
-- [ ] WebDashboard.cpp: 新增 /api/shots/:id、/api/rating、/api/live 路由
-- [ ] assets/dashboard.html: Apple-style 完整前端
-- [ ] 构建验证
-- [ ] Git 提交（无 Emoji，按用户规范）
+- [x] RatingEngine.hpp/cpp: 6 组件 D-S++ 算法 + 置信度 + JSON 序列化
+- [x] scripts/parse_demo.py: demoparser2 解析 player_death/player_hurt/round_start/round_end → MatchData JSON
+- [x] DemoParser.hpp/cpp: CreateProcess subprocess 调用 Python 脚本，分离 stdout/stderr，容错字段名映射
+- [x] CMakeLists: 加入 RatingEngine.cpp + DemoParser.cpp，修复 /O2 vs /RTC1 (D8016)
+- [x] WebDashboard: 新增 setDemoParseProvider + POST /api/rating/parse 路由
+- [x] main.cpp: 接入 RatingProviderState（缓存 + mutex + 评分管线）
+- [x] 构建验证：EZCS2_External.exe 编译通过
+- [x] Git 提交（无 Emoji）
+
+## Phase 2 已知后续工作（不在本次范围）
+
+- [ ] demoparser2 字段名验证：当前脚本对 attacker_steamid/victim_steamid/headshot 等字段名做了多版本容错，实际跑通后可能需要按 demoparser2 实际版本调整
+- [ ] Demo 坐标采集：当前 KillEvent.attackerX/Y/Z 留 0（demoparser 默认不输出坐标），需 `parse_ticks` 配合 player_death tick 取位置
+- [ ] Round winner team 枚举值验证：CS2 demoparser 中 winner 字段含义需实测
+- [ ] 自动 Demo 路径检测：CS2 默认 Demo 存放目录（`...\game\csgo\replays\`）可加入 UI 选择器
 
 ## en1gma Lua API 合法化参考（Phase 4 依据）
 

@@ -18,6 +18,7 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src/training
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui
     ${CMAKE_CURRENT_SOURCE_DIR}/src/mcp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/rating
     ${CMAKE_CURRENT_SOURCE_DIR}/src/hook
     ${CMAKE_CURRENT_SOURCE_DIR}/src/debug
     ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/cpp-httplib
@@ -94,6 +95,8 @@ set(EZCS2_SOURCES
     src/mcp/MCPService.cpp
     src/core/DatabaseManager.cpp
     src/web/WebDashboard.cpp
+    src/rating/RatingEngine.cpp
+    src/parser/DemoParser.cpp
 )
 
 # 创建外部可执行文件

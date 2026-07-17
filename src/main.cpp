@@ -26,8 +26,11 @@
 #include "mcp/MCPService.hpp"
 #include "core/DatabaseManager.hpp"
 #include "web/WebDashboard.hpp"
+#include "rating/RatingEngine.hpp"
+#include "parser/DemoParser.hpp"
 #include "common/Logger.hpp"
 #include "common/CommandLineArgs.hpp"
+#include <mutex>
 
 using namespace ezcs2;
 
@@ -160,16 +163,65 @@ int main(int argc, char* argv[]) {
 
     // 7. Web Dashboard on 127.0.0.1:8081 (合规：仅本地)
     LOG_INFO("Initializing Web Dashboard on port 8081...");
+
+    // D-S++ 评分状态：缓存最近一次 Demo 解析的 MatchData + 计算结果
+    // GSI 只能提供聚合统计，无法满足 D-S++ 所需的事件级数据（每发击杀的武器/HS/opening/clutch）。
+    // 因此评分管线设计为：用户主动 POST /api/rating/parse 提交 .dem → DemoParser 解析为 MatchData
+    // → RatingEngine.calculate → 缓存 → /api/rating 返回最新结果
+    struct RatingProviderState {
+        RatingEngine engine;
+        DemoParser parser;
+        MatchData cachedMatch;
+        std::string playerSteamId;
+        std::mutex mutex;
+        bool hasValidMatch = false;
+    };
+    RatingProviderState ratingState;
+
     // 实时 GSI 快照
     dashboard.setLiveProvider([&gsiServer]() -> std::string {
         return gsiServer.getCompetitiveSnapshotJson();
     });
-    // 评分：Phase 1 诚实返回 insufficient_event_data（Phase 2 接入真实 D-S++ 计算）
-    dashboard.setRatingProvider([]() -> std::string {
-        return "{\"rating\":null,\"rating_status\":\"insufficient_event_data\","
-               "\"explanation\":\"当前 GSI 仅提供聚合统计。D-S++ 评分需要事件级数据"
-               "（每发击杀的武器/距离/爆头/opening kill/clutch 等）。"
-               "请接入 Demo 解析或增强 GSI 事件流。\"}";
+    // 评分：返回缓存状态；无 Demo 时诚实返回 insufficient_event_data
+    dashboard.setRatingProvider([&ratingState]() -> std::string {
+        std::lock_guard<std::mutex> lock(ratingState.mutex);
+        if (!ratingState.hasValidMatch) {
+            return "{\"rating\":null,\"rating_status\":\"insufficient_event_data\","
+                   "\"explanation\":\"当前 GSI 仅提供聚合统计。D-S++ 评分需要事件级数据"
+                   "（每发击杀的武器/距离/爆头/opening kill/clutch 等）。"
+                   "请通过 POST /api/rating/parse 提交 .dem 文件触发解析。\"}";
+        }
+        RatingResult result = ratingState.engine.calculate(ratingState.cachedMatch, ratingState.playerSteamId);
+        return result.toJson();
+    });
+    // Demo 解析触发器：解析 + 标记 opening kills + 评分 + 缓存
+    dashboard.setDemoParseProvider([&ratingState, &gsiServer](const std::string& demoPath) -> std::string {
+        MatchData newMatch;
+        std::string err = ratingState.parser.parseToJsonError(demoPath, newMatch);
+        if (!err.empty()) {
+            return err;
+        }
+        RatingEngine::markOpeningKills(newMatch);
+
+        // 目标玩家：优先 GSI 当前 steamId，否则取 demo 中 kills 最多者
+        std::string targetSteam = gsiServer.getCompetitiveSnapshot().steamId;
+        if (targetSteam.empty() && !newMatch.players.empty()) {
+            const PlayerInfo* best = &newMatch.players[0];
+            for (const auto& p : newMatch.players) {
+                if (p.kills > best->kills) best = &p;
+            }
+            targetSteam = best->steamId;
+        }
+
+        RatingResult result = ratingState.engine.calculate(newMatch, targetSteam);
+        std::string json = result.toJson();
+        {
+            std::lock_guard<std::mutex> lock(ratingState.mutex);
+            ratingState.cachedMatch = std::move(newMatch);
+            ratingState.playerSteamId = targetSteam;
+            ratingState.hasValidMatch = result.valid;
+        }
+        return json;
     });
     // 综合统计：DB 摘要 + CounterStrafe 实时
     dashboard.setStatsProvider([&dbManager, &csTrainer]() -> std::string {

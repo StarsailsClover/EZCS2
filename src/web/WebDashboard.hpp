@@ -73,6 +73,13 @@ public:
     void setRatingProvider(std::function<std::string()> provider);
 
     /**
+     * @brief 设置 Demo 解析提供者
+     *        接收 .dem 文件绝对路径，触发解析 + 评分，返回最新 rating JSON
+     *        （或解析失败时的错误 JSON）
+     */
+    void setDemoParseProvider(std::function<std::string(const std::string& demoPath)> provider);
+
+    /**
      * @brief 刷新数据
      */
     void refreshData();
