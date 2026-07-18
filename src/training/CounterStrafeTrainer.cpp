@@ -53,21 +53,25 @@ CounterStrafeResult CounterStrafeTrainer::update() {
     if (data.isFiring && !pImpl->wasFiring) {
         result.quality = evaluateStop(data.horizontalSpeed);
         pImpl->totalShots++;
-        
+        // 累加速度用于计算 averageSpeed（之前漏了，导致 averageSpeed 永远是 0）
+        pImpl->speedSum += data.horizontalSpeed;
+
         switch (result.quality) {
             case CounterStrafeResult::Quality::PERFECT: pImpl->perfectStops++; break;
             case CounterStrafeResult::Quality::GOOD: pImpl->goodStops++; break;
+            case CounterStrafeResult::Quality::INSUFFICIENT: pImpl->insufficientStops++; break;
             case CounterStrafeResult::Quality::MOVING: pImpl->movingShots++; break;
         }
-        
+
         pImpl->lastShotTime = std::chrono::steady_clock::now();
         if (pImpl->callback_) pImpl->callback_(result);
     }
-    
+
     pImpl->wasFiring = data.isFiring;
     result.totalShots = pImpl->totalShots;
     result.perfectStops = pImpl->perfectStops;
     result.goodStops = pImpl->goodStops;
+    result.insufficientStops = pImpl->insufficientStops;
     result.movingShots = pImpl->movingShots;
     result.averageSpeed = pImpl->totalShots > 0 ? pImpl->speedSum / pImpl->totalShots : 0.0f;
     

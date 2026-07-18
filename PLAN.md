@@ -85,12 +85,30 @@
 - [x] WebDashboard 路由：`GET /api/scripts/status` / `POST /api/scripts/reload`
 - [x] dashboard.html 增加 Lua 脚本管理面板（已加载列表 + 重载按钮）
 
-#### 4.2 后续工作（未完成，下一阶段）
-- [ ] 瞄准诊断（启用 `AimDiagnosis.hpp`）—— 需要把 PreaimTrainer 接入 External 主循环
-- [ ] 声音感知训练（小地图可视化游戏音效）—— 需要游戏音效数据源
-- [ ] Crosshair Placement 训练 —— 需要玩家视角 + 接敌角度
-- [ ] 移动训练（bhop 时机、strafe 优化）—— 需要离线练习模式接入
-- [ ] Demo 回放可视化（弹道/轨迹标注）—— 需要 `render.*` / `trace.*` 等价物，依赖 Internal DLL
+#### 4.2 后续工作（部分完成）
+
+##### 已完成（本会话）
+- [x] **CMake 配置对齐 project_memory 约束**：Debug 用 `/Od /RTC1`，Release 用 `/O2 /GS`，通过 generator expression 区分。修复 Internal DLL Debug 配置 D8016 错误（`/O2` 与 `/RTC1` 不兼容）。文件：`CMakeLists.txt`
+- [x] **CounterStrafeTrainer 修复**：`speedSum` 从不累加导致 `averageSpeed` 永远是 0；`INSUFFICIENT` 质量分支未计入 `insufficientStops`。文件：`src/training/CounterStrafeTrainer.cpp`
+- [x] **PreaimTrainer 真实化**：原 `update()` 是空实现（永远返回 deviation=0、accuracy=100）。改为基于 `viewAngles[0]`（pitch）做爆头线高度检测：
+  - `|pitch| < 3°` PERFECT / `< 8°` GOOD / `< 15°` BAD / `≥ 15°` TERRIBLE
+  - 200ms 节流避免每帧累加 `totalChecks`
+  - 死亡时不计入统计
+  - 修复 `resetStats` / `getStats` 漏字段。文件：`src/training/PreaimTrainer.cpp`
+- [x] **AimDiagnosis 启用**：Internal DLL 主循环每 5 秒调用 `AimDiagnosis::Analyze(csStats, preaimStats, controlScore)`，ImGui 菜单新增 `Aim Diagnosis` 折叠块显示 summary / weaknesses / strengths / advice。文件：`src/core/dllmain.cpp`、`src/training/AimDiagnosis.hpp`（已有，原本未编译未使用）
+- [x] 构建验证：Internal DLL Debug + Release、External EXE Release 三个配置全部通过
+
+##### 未完成（下一阶段）
+- [ ] 声音感知训练（小地图可视化游戏音效）—— 需要 CS2 游戏音效数据源（GSI 不推送音频事件，路径待定）
+- [ ] Crosshair Placement 训练 —— 需要玩家视角 + 接敌角度（PreaimTrainer 当前仅做爆头线 pitch 检测，未做 yaw 接敌角度对齐判定，后续需配合点位库）
+- [ ] 移动训练（bhop 时机、strafe 优化）—— 需要离线练习模式接入 + 落地/起跳事件源
+- [ ] Demo 回放可视化（弹道/轨迹标注）—— 需要 `render.*` / `trace.*` 等价物，依赖 Internal DLL 渲染 hook；用户暂无 .dem 文件可验证
+- [ ] PreaimTrainer 点位库：dust2/mirage/inferno 常见预瞄点 + yaw 对齐判定（当前仅 pitch 维度）
+- [ ] PlayerData.cpp 偏移治理：`EntityOffsets` / `WeaponOffsets` 私自维护旧偏移与 `cs2_dumper::offsets` 混用（project_memory 已记教训），需统一到自动同步的 offsets.hpp
+
+##### 合规边界说明
+- AimDiagnosis / CounterStrafe / Preaim 三个训练器均依赖 `PlayerDataCollector` 读取本地玩家内存（速度、viewAngles、isFiring 等），CS2 GSI 不推送这些字段
+- 这些训练模块定位为**授权离线训练组件**（对齐 project_memory 约束：Internal 只定位为授权离线训练组件），仅在内置 ImGui 菜单显示诊断结果，不参与 D-S++ 评分管线（评分触发仍为用户主动提交 .dem 文件）
 
 ### Phase 5 — 孤儿代码清理 + 架构对齐
 - 评估 `src/launcher/*`、`src/exe/*`、`src/dll/*`、`src/common/shared_memory.cpp`：删除还是止血复活

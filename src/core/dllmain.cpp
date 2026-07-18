@@ -22,6 +22,7 @@
 #include "../training/PreaimTrainer.hpp"
 #include "../training/BallisticVisualizer.hpp"
 #include "../training/AICoach.hpp"
+#include "../training/AimDiagnosis.hpp"
 #include "../mcp/MCPService.hpp"
 #include "../ui/UIManager.hpp"
 #include "../hook/IRenderHook.hpp"
@@ -56,6 +57,13 @@ std::unique_ptr<PreaimTrainer> g_PreaimTrainer;
 std::unique_ptr<BallisticVisualizer> g_BallisticVisualizer;
 std::unique_ptr<AICoach> g_AiCoach;
 std::unique_ptr<MCPService> g_McpService;
+
+// AimDiagnosis 状态（Phase 4.2 启用）
+// 每 N 秒重新分析一次，避免每帧算
+static constexpr int DIAGNOSIS_INTERVAL_MS = 5000;
+AimDiagnosis::DiagnosisResult g_LastDiagnosis;
+std::chrono::steady_clock::time_point g_LastDiagnosisTime;
+bool g_HasDiagnosis = false;
 
 IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
@@ -121,6 +129,44 @@ void DrawUI() {
         ImGui::Text("Perfect stops: %d", stats.perfectStops);
         ImGui::Text("Good stops: %d", stats.goodStops);
         ImGui::Text("Moving shots: %d", stats.movingShots);
+        ImGui::Text("Avg speed: %.1f", stats.averageSpeed);
+    }
+
+    if (g_PreaimTrainer) {
+        auto stats = g_PreaimTrainer->getStats();
+        ImGui::Separator();
+        ImGui::Text("Preaim Stats (headline pitch check):");
+        ImGui::Text("Total checks: %d", stats.totalChecks);
+        ImGui::Text("On-target: %d", stats.onTargetCount);
+        ImGui::Text("Perfect/Good/Bad/Terrible: %d/%d/%d/%d",
+            stats.perfectCount, stats.goodCount, stats.badCount, stats.terribleCount);
+        ImGui::Text("Avg deviation: %.2f deg", stats.averageDeviation);
+    }
+
+    if (g_HasDiagnosis) {
+        ImGui::Separator();
+        if (ImGui::CollapsingHeader("Aim Diagnosis")) {
+            ImGui::TextWrapped("%s", g_LastDiagnosis.summary.c_str());
+
+            if (!g_LastDiagnosis.weaknesses.empty()) {
+                ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.4f, 1.0f), "Weaknesses:");
+                for (const auto& w : g_LastDiagnosis.weaknesses) {
+                    ImGui::BulletText("%s", w.c_str());
+                }
+            }
+            if (!g_LastDiagnosis.strengths.empty()) {
+                ImGui::TextColored(ImVec4(0.5f, 1.0f, 0.5f, 1.0f), "Strengths:");
+                for (const auto& s : g_LastDiagnosis.strengths) {
+                    ImGui::BulletText("%s", s.c_str());
+                }
+            }
+            if (!g_LastDiagnosis.advice.empty()) {
+                ImGui::TextColored(ImVec4(0.6f, 0.8f, 1.0f, 1.0f), "Advice:");
+                for (const auto& a : g_LastDiagnosis.advice) {
+                    ImGui::BulletText("%s", a.c_str());
+                }
+            }
+        }
     }
 
     ImGui::End();
@@ -141,6 +187,27 @@ void DoTrainingUpdate() {
         if (g_PreaimTrainer) ctx.preaimResult = g_PreaimTrainer->getStats();
         ctx.roundKills = ctx.playerData.roundKills;
         g_AiCoach->update(ctx);
+    }
+
+    // Phase 4.2: 周期性跑 AimDiagnosis，把三个训练器的统计汇总成诊断结果
+    auto now = std::chrono::steady_clock::now();
+    bool needRecompute = !g_HasDiagnosis ||
+        (std::chrono::duration_cast<std::chrono::milliseconds>(
+            now - g_LastDiagnosisTime).count() >= DIAGNOSIS_INTERVAL_MS);
+    if (needRecompute && (g_CsTrainer || g_PreaimTrainer)) {
+        CounterStrafeResult csStats;
+        if (g_CsTrainer) csStats = g_CsTrainer->getStats();
+        PreaimResult preaimStats;
+        if (g_PreaimTrainer) preaimStats = g_PreaimTrainer->getStats();
+        // controlScore 从 BallisticVisualizer 拿（若未实现则传 0，
+        // AimDiagnosis 在 controlScore <= 0 时会跳过 Spray Control 分析）
+        float controlScore = 0.0f;
+        if (g_BallisticVisualizer) {
+            controlScore = g_BallisticVisualizer->getData().controlScore;
+        }
+        g_LastDiagnosis = AimDiagnosis::Analyze(csStats, preaimStats, controlScore);
+        g_LastDiagnosisTime = now;
+        g_HasDiagnosis = true;
     }
 }
 

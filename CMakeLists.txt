@@ -37,9 +37,18 @@ include_directories(
 find_package(Threads REQUIRED)
 
 if(MSVC)
+    # 通用编译选项（不区分 Debug/Release）
     add_compile_options(
-        /W3 /WX- /permissive /sdl- /MP /O2 /utf-8 /Zc:__cplusplus
+        /W3 /WX- /permissive /sdl- /MP /utf-8 /Zc:__cplusplus
         /wd4819 /wd4996 /wd4244 /wd4267
+    )
+    # 按配置区分优化级别（避免 /O2 与 /RTC1 冲突 D8016）
+    # 对齐 project_memory 约束：Debug 用 /Od /RTC1，Release 用 /O2 /GS
+    add_compile_options(
+        $<$<CONFIG:Release>:/O2>
+        $<$<CONFIG:Release>:/GS>
+        $<$<CONFIG:Debug>:/Od>
+        $<$<CONFIG:Debug>:/RTC1>
     )
     add_compile_definitions(
         WIN32_LEAN_AND_MEAN
