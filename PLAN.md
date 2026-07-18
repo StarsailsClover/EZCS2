@@ -54,18 +54,43 @@
 - [x] 目标玩家自动识别：优先 GSI 当前 steamId，否则取 demo 中 kills 最多者
 - [x] 修复 CMakeLists /O2 与 /RTC1 冲突（D8016）：Debug 配置用 /Od /RTC1，Release 用 /O2 /GS
 
-### Phase 3 — 非 Prime Demo 生成
-- 本地录制游戏状态（GSI 高频采样 + 内存读取得玩家视角/武器/位置）→ 重建 .dem 兼容格式
-- 或：录制 EZCS2 自有 replay 格式 + 转换工具
-- 用途：非 Prime 玩家也能拿事件级数据用于评分
+### Phase 3 — 非 Prime Demo 生成（已完成）
+- [x] 设计 EZCS2 自有 Replay 格式（.ezcs2.json），不伪造 .dem 二进制
+- [x] ReplayRecorder 基于 GSI state-diff 重建伪事件级 MatchData
+  - 数据源：CS2 官方 GSI 推送的 round_kills / round_killhs / round_totaldmg / round_win_team
+  - 限制：仅本地玩家视角，无武器名 / 无受害者身份 / 无精确 tick
+  - 产物：rounds + kills（伪）+ damages（聚合）+ players（本地）
+- [x] RatingEngine 增加 `source` 字段（"demo" / "replay"）+ `rating_status: replay_based_low_fidelity`
+  - Replay 来源置信度封顶 0.7（GSI 视角限制）
+  - 文件：`src/recorder/ReplayRecorder.{hpp,cpp}`、`src/rating/RatingEngine.{hpp,cpp}`
+- [x] WebDashboard 路由：`POST /api/replay/start` / `stop` / `parse` / `GET /api/replay/status` / `export`
+- [x] main.cpp 主循环喂 GSI snapshot 给 ReplayRecorder + 接入评分管线
+- [x] dashboard.html 增加 Replay 录制控制面板（开始/停止/停止并评分/导出 JSON）
 
 ### Phase 4 — 合法化功能扩展（来自 en1gma API 调研）
-- **EZCS2 Lua 脚本 API**（沙盒限定合法数据源）：GSI 事件回调 / Demo 数据访问 / 离线训练绘图 / 文件 I/O
-- **声音感知训练**（小地图可视化游戏音效）— 来自 en1gma `client.*` 事件 + `render.*`
-- **瞄准诊断**（启用 `AimDiagnosis.hpp`，接入 BallisticVisualizer）
-- **Crosshair Placement 训练**（测量准星相对接敌角度的位置）
-- **移动训练**（仅离线练习模式：bhop 时机、strafe 优化）
-- **Demo 回放可视化**（`render.*`+`particles.*`+`trace.*` 等价物：赛后弹道/轨迹标注）
+
+#### 4.1 Lua 沙盒脚本引擎（已完成）
+- [x] 嵌入 Lua 5.4.7 源码（静态编译进 EZCS2_External，不引入二进制依赖）
+- [x] LuaSandbox 实现：`src/script/LuaSandbox.{hpp,cpp}`
+- [x] 白名单 API（参考 en1gma 🟢 列）：
+  - `log(msg)` / `client.log(msg)`
+  - `utils.random/clamp/lerp`
+  - `filesystem.read/write/append/exists`（沙盒限定到 `scripts/lua/`，禁止 `..` / 盘符）
+  - `client.add_event_callback(event, fn)`
+  - `database.save(key, value)` / `database.load(key)`（持久化到 `scripts/lua/_state.json`）
+- [x] 沙盒安全：移除 `package` / `io` / `debug` / `loadfile` / `dofile`；`os` 仅保留 `time/clock/date`
+- [x] 事件回调系统：C++ 侧 GSI state-diff 触发 `map_load` / `round_start` / `round_end` / `player_hurt` / `player_death`
+- [x] 脚本热加载：`.lua` 丢进 `scripts/lua/` 即生效；`POST /api/scripts/reload` 触发重载
+- [x] 示例脚本：`scripts/lua/example.lua`（演示所有 API + 事件回调）
+- [x] WebDashboard 路由：`GET /api/scripts/status` / `POST /api/scripts/reload`
+- [x] dashboard.html 增加 Lua 脚本管理面板（已加载列表 + 重载按钮）
+
+#### 4.2 后续工作（未完成，下一阶段）
+- [ ] 瞄准诊断（启用 `AimDiagnosis.hpp`）—— 需要把 PreaimTrainer 接入 External 主循环
+- [ ] 声音感知训练（小地图可视化游戏音效）—— 需要游戏音效数据源
+- [ ] Crosshair Placement 训练 —— 需要玩家视角 + 接敌角度
+- [ ] 移动训练（bhop 时机、strafe 优化）—— 需要离线练习模式接入
+- [ ] Demo 回放可视化（弹道/轨迹标注）—— 需要 `render.*` / `trace.*` 等价物，依赖 Internal DLL
 
 ### Phase 5 — 孤儿代码清理 + 架构对齐
 - 评估 `src/launcher/*`、`src/exe/*`、`src/dll/*`、`src/common/shared_memory.cpp`：删除还是止血复活

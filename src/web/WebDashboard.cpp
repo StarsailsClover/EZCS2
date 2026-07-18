@@ -174,6 +174,39 @@ static const char* kDefaultDashboardHtml = R"HTML(<!DOCTYPE html>
       <div class="rating-status" id="rating-status">等待数据</div>
       <div class="rating-explain" id="rating-explain"></div>
     </div>
+    <div style="padding: 0 24px 18px;">
+      <details>
+        <summary style="cursor:pointer; color: var(--text-2); font-size: 13px; padding: 8px 0;">提交 Demo 文件路径</summary>
+        <div style="margin-top: 12px;">
+          <input id="demo-path-input" type="text" placeholder="C:\path\to\match.dem" style="width: 100%; padding: 8px 12px; border: 1px solid var(--divider); border-radius: 8px; background: var(--bg); color: var(--text); font-size: 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;">
+          <button id="demo-parse-btn" style="margin-top: 8px; padding: 8px 16px; background: var(--accent); color: white; border: none; border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer;">解析并评分</button>
+          <span id="demo-parse-hint" style="margin-left: 12px; color: var(--text-3); font-size: 12px;"></span>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <!-- Replay 录制 (Phase 3) -->
+  <h2>Replay 录制</h2>
+  <div class="section">
+    <div class="section-header"><span>非 Prime Demo 生成</span><span id="replay-badge" class="badge">未录制</span></div>
+    <div class="section-body" id="replay-body">
+      <div class="row"><span class="row-label">状态</span><span class="row-value" id="replay-status-text">未启动</span></div>
+      <div class="row"><span class="row-label">已采集快照</span><span class="row-value" id="replay-snapshots">0</span></div>
+      <div class="row"><span class="row-label">已捕获回合</span><span class="row-value" id="replay-rounds">0</span></div>
+      <div class="row"><span class="row-label">地图</span><span class="row-value muted" id="replay-map">—</span></div>
+      <div class="row"><span class="row-label">开始时间</span><span class="row-value muted" id="replay-started">—</span></div>
+    </div>
+    <div style="padding: 12px 24px 18px; display: flex; gap: 8px; flex-wrap: wrap;">
+      <button id="replay-start-btn" style="padding: 8px 16px; background: var(--success); color: white; border: none; border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer;">开始录制</button>
+      <button id="replay-stop-btn" style="padding: 8px 16px; background: var(--text-3); color: white; border: none; border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer;" disabled>停止录制</button>
+      <button id="replay-parse-btn" style="padding: 8px 16px; background: var(--accent); color: white; border: none; border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer;" disabled>停止并评分</button>
+      <button id="replay-export-btn" style="padding: 8px 16px; background: transparent; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer;">导出 JSON</button>
+    </div>
+    <div style="padding: 0 24px 18px; color: var(--text-3); font-size: 12px; line-height: 1.5;">
+      通过 GSI state-diff 重建事件级数据。仅含本地玩家视角，clutch/trade 评分受限于数据不全。
+      rating_status 将标记为 <code>replay_based_low_fidelity</code>，置信度封顶 70%。
+    </div>
   </div>
 
   <!-- 训练统计 -->
@@ -194,8 +227,33 @@ static const char* kDefaultDashboardHtml = R"HTML(<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- Lua 脚本 (Phase 4) -->
+  <h2>Lua 脚本</h2>
+  <div class="section">
+    <div class="section-header"><span>沙盒脚本引擎</span><span id="scripts-badge" class="badge">未初始化</span></div>
+    <div class="section-body" id="scripts-body">
+      <div class="row"><span class="row-label">已加载</span><span class="row-value" id="scripts-loaded">0</span></div>
+      <div class="row"><span class="row-label">加载失败</span><span class="row-value" id="scripts-failed">0</span></div>
+      <div class="row"><span class="row-label">脚本目录</span><span class="row-value muted" id="scripts-dir">—</span></div>
+    </div>
+    <div style="padding: 12px 24px 18px; display: flex; gap: 8px; flex-wrap: wrap;">
+      <button id="scripts-reload-btn" style="padding: 8px 16px; background: var(--accent); color: white; border: none; border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer;">重新加载</button>
+    </div>
+    <div style="padding: 0 24px 18px;">
+      <div style="font-size: 12px; color: var(--text-3); margin-bottom: 8px;">已加载脚本</div>
+      <div id="scripts-list" style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; color: var(--text-2);">
+        <div class="empty-state" style="text-align: left; padding: 8px 0;">尚未加载</div>
+      </div>
+    </div>
+    <div style="padding: 0 24px 18px; color: var(--text-3); font-size: 12px; line-height: 1.5;">
+      把 <code>.lua</code> 文件丢进 <code>scripts/lua/</code> 目录即生效。可用 API：
+      <code>log</code> / <code>utils</code> / <code>filesystem</code> / <code>client</code> / <code>database</code>。
+      事件回调：<code>map_load</code> / <code>round_start</code> / <code>round_end</code> / <code>player_hurt</code> / <code>player_death</code>。
+    </div>
+  </div>
+
   <footer>
-    EZCS2 · 仅本地 127.0.0.1 · 数据来自官方 GSI 协议 · 评分需事件级数据（Demo 或增强 GSI）
+    EZCS2 · 仅本地 127.0.0.1 · 数据来自官方 GSI 协议 · 评分需事件级数据（Demo 或 Replay 录制）
   </footer>
 </div>
 
@@ -308,21 +366,113 @@ function renderSessions(sessions) {
 
 async function refresh() {
   try {
-    const [live, rating, stats, sessions] = await Promise.all([
+    const [live, rating, stats, sessions, replay, scripts] = await Promise.all([
       fetchJson(API + '/api/live').catch(() => null),
       fetchJson(API + '/api/rating').catch(() => null),
       fetchJson(API + '/api/stats').catch(() => null),
       fetchJson(API + '/api/sessions').catch(() => null),
+      fetchJson(API + '/api/replay/status').catch(() => null),
+      fetchJson(API + '/api/scripts/status').catch(() => null),
     ]);
     clearError();
     if (live) renderLive(live);
     if (rating) renderRating(rating);
     if (stats) renderStats(stats);
     if (sessions) renderSessions(sessions.sessions || []);
+    if (replay) renderReplay(replay);
+    if (scripts) renderScripts(scripts);
   } catch (e) {
     showError('数据获取失败: ' + e.message);
   }
 }
+
+function renderReplay(data) {
+  const recording = data.recording === true;
+  el('replay-status-text').textContent = recording ? '录制中' : (data.endedAt ? '已停止' : '未启动');
+  el('replay-status-text').className = 'row-value ' + (recording ? 'success' : '');
+  el('replay-snapshots').textContent = safe(data.snapshotCount, 0);
+  el('replay-rounds').textContent = safe(data.roundsCaptured, 0);
+  el('replay-map').textContent = safe(data.mapName);
+  el('replay-started').textContent = safe(data.startedAt);
+  const badge = el('replay-badge');
+  badge.textContent = recording ? '录制中' : (data.snapshotCount > 0 ? '已停止' : '未录制');
+  badge.className = 'badge ' + (recording ? 'success' : '');
+  el('replay-start-btn').disabled = recording;
+  el('replay-stop-btn').disabled = !recording;
+  el('replay-parse-btn').disabled = !recording && data.snapshotCount === 0;
+}
+
+function renderScripts(data) {
+  el('scripts-loaded').textContent = safe(data.loadedCount, 0);
+  el('scripts-failed').textContent = safe(data.failedCount, 0);
+  el('scripts-dir').textContent = safe(data.scriptsDir);
+  const badge = el('scripts-badge');
+  const init = data.initialized === true;
+  badge.textContent = init ? '已初始化' : '未初始化';
+  badge.className = 'badge ' + (init ? 'success' : '');
+  const list = el('scripts-list');
+  const scripts = data.scripts || [];
+  if (!scripts.length) {
+    list.innerHTML = '<div class="empty-state" style="text-align: left; padding: 8px 0;">无脚本</div>';
+  } else {
+    list.innerHTML = scripts.map(s => '<div style="padding: 4px 0;">· ' + s + '</div>').join('');
+  }
+}
+
+async function postJson(url, body) {
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body || {}),
+    cache: 'no-store'
+  });
+  return r.json();
+}
+
+// Demo 解析按钮
+el('demo-parse-btn').addEventListener('click', async () => {
+  const path = el('demo-path-input').value.trim();
+  if (!path) { el('demo-parse-hint').textContent = '请输入 .dem 文件路径'; return; }
+  el('demo-parse-hint').textContent = '解析中…';
+  try {
+    const r = await postJson(API + '/api/rating/parse', {demo_path: path});
+    if (r && r.rating !== null && r.rating !== undefined) {
+      el('demo-parse-hint').textContent = '解析成功，评分: ' + (r.grade || r.rating);
+      renderRating(r);
+    } else {
+      el('demo-parse-hint').textContent = '解析失败: ' + (r.parse_status || r.explanation || '未知');
+    }
+  } catch (e) {
+    el('demo-parse-hint').textContent = '请求失败: ' + e.message;
+  }
+});
+
+// Replay 控制
+el('replay-start-btn').addEventListener('click', async () => {
+  await postJson(API + '/api/replay/start', {label: 'manual'});
+  refresh();
+});
+el('replay-stop-btn').addEventListener('click', async () => {
+  await fetch(API + '/api/replay/stop', {method: 'POST'});
+  refresh();
+});
+el('replay-parse-btn').addEventListener('click', async () => {
+  const r = await fetch(API + '/api/replay/parse', {method: 'POST'}).then(x => x.json()).catch(() => null);
+  refresh();
+  if (r && r.rating !== null && r.rating !== undefined) {
+    renderRating(r);
+  }
+});
+el('replay-export-btn').addEventListener('click', () => {
+  window.open(API + '/api/replay/export', '_blank');
+});
+
+// Scripts 控制
+el('scripts-reload-btn').addEventListener('click', async () => {
+  await fetch(API + '/api/scripts/reload', {method: 'POST'});
+  refresh();
+});
+
 refresh();
 setInterval(refresh, 2000);
 </script>
@@ -340,6 +490,8 @@ struct WebDashboardData {
     std::function<std::string()> liveProvider;     // GSI 实时 snapshot JSON
     std::function<std::string()> ratingProvider;   // rating + rating_status JSON
     std::function<std::string(const std::string&)> demoParseProvider; // 触发 Demo 解析
+    std::function<std::string(const std::string&, const std::string&)> replayControlProvider; // Replay 控制
+    std::function<std::string(const std::string&)> scriptControlProvider; // Lua 脚本控制
     std::string dashboardHtml;
 };
 
@@ -397,6 +549,8 @@ bool WebDashboard::start(int port) {
     auto& livep = pImpl->data.liveProvider;
     auto& demop = pImpl->data.demoParseProvider;
     auto& ratingp = pImpl->data.ratingProvider;
+    auto& replayp = pImpl->data.replayControlProvider;
+    auto& scriptp = pImpl->data.scriptControlProvider;
 
     server.Get("/", [&html](const httplib::Request&, httplib::Response& res) {
         res.set_content(html, "text/html; charset=utf-8");
@@ -443,6 +597,79 @@ bool WebDashboard::start(int port) {
             result = ratingp();
         }
         res.set_content(result, "application/json");
+    });
+
+    // ---- Replay 控制 (Phase 3) ----
+    // POST /api/replay/start  body: {"label":"..."}
+    server.Post("/api/replay/start", [&replayp](const httplib::Request& req, httplib::Response& res) {
+        if (!replayp) {
+            res.status = 503;
+            res.set_content("{\"error\":\"replay_provider_not_configured\"}", "application/json");
+            return;
+        }
+        res.set_content(replayp("start", req.body), "application/json");
+    });
+
+    // POST /api/replay/stop
+    server.Post("/api/replay/stop", [&replayp](const httplib::Request&, httplib::Response& res) {
+        if (!replayp) {
+            res.status = 503;
+            res.set_content("{\"error\":\"replay_provider_not_configured\"}", "application/json");
+            return;
+        }
+        res.set_content(replayp("stop", ""), "application/json");
+    });
+
+    // GET /api/replay/status
+    server.Get("/api/replay/status", [&replayp](const httplib::Request&, httplib::Response& res) {
+        if (!replayp) {
+            res.set_content("{\"recording\":false,\"error\":\"replay_provider_not_configured\"}", "application/json");
+            return;
+        }
+        res.set_content(replayp("status", ""), "application/json");
+    });
+
+    // POST /api/replay/parse — 停止录制 + 立即评分 + 缓存
+    server.Post("/api/replay/parse", [&replayp, &ratingp](const httplib::Request&, httplib::Response& res) {
+        if (!replayp) {
+            res.status = 503;
+            res.set_content("{\"error\":\"replay_provider_not_configured\"}", "application/json");
+            return;
+        }
+        std::string result = replayp("parse", "");
+        // parse 已返回 rating JSON；为兼容前端，若返回为空则 fallback 到 rating provider
+        if (result.empty() && ratingp) result = ratingp();
+        res.set_content(result, "application/json");
+    });
+
+    // GET /api/replay/export — 完整 EZCS2 Replay JSON
+    server.Get("/api/replay/export", [&replayp](const httplib::Request&, httplib::Response& res) {
+        if (!replayp) {
+            res.status = 503;
+            res.set_content("{\"error\":\"replay_provider_not_configured\"}", "application/json");
+            return;
+        }
+        res.set_content(replayp("export", ""), "application/json");
+    });
+
+    // ---- Lua 脚本控制 (Phase 4) ----
+    // GET /api/scripts/status
+    server.Get("/api/scripts/status", [&scriptp](const httplib::Request&, httplib::Response& res) {
+        if (!scriptp) {
+            res.set_content("{\"initialized\":false,\"error\":\"script_provider_not_configured\"}", "application/json");
+            return;
+        }
+        res.set_content(scriptp("status"), "application/json");
+    });
+
+    // POST /api/scripts/reload
+    server.Post("/api/scripts/reload", [&scriptp](const httplib::Request&, httplib::Response& res) {
+        if (!scriptp) {
+            res.status = 503;
+            res.set_content("{\"error\":\"script_provider_not_configured\"}", "application/json");
+            return;
+        }
+        res.set_content(scriptp("reload"), "application/json");
     });
 
     // 综合统计
@@ -566,6 +793,15 @@ void WebDashboard::setRatingProvider(std::function<std::string()> provider) {
 
 void WebDashboard::setDemoParseProvider(std::function<std::string(const std::string&)> provider) {
     pImpl->data.demoParseProvider = provider;
+}
+
+void WebDashboard::setReplayControlProvider(std::function<std::string(const std::string&,
+                                                                     const std::string&)> provider) {
+    pImpl->data.replayControlProvider = provider;
+}
+
+void WebDashboard::setScriptControlProvider(std::function<std::string(const std::string& action)> provider) {
+    pImpl->data.scriptControlProvider = provider;
 }
 
 void WebDashboard::refreshData() {}

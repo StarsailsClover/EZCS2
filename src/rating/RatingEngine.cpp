@@ -231,6 +231,10 @@ RatingResult RatingEngine::calculate(const MatchData& data, const std::string& p
         return result;
     }
 
+    // Replay 来源置信度降一档（GSI state-diff 仅有本地玩家视角）
+    bool fromReplay = !data.rounds.empty()
+                      && data.rounds.front().endReason == "replay_based";
+
     bool playerExists = false;
     for (const auto& p : data.players) {
         if (p.steamId == playerSteamId) { playerExists = true; break; }
@@ -250,6 +254,13 @@ RatingResult RatingEngine::calculate(const MatchData& data, const std::string& p
 
     result.valid = true;
     result.confidence = calcConfidence(data, playerSteamId);
+    if (fromReplay) {
+        result.source = "replay";
+        // Replay 数据置信度封顶 0.7（GSI 视角限制）
+        result.confidence = std::min(result.confidence, 0.7);
+    } else {
+        result.source = "demo";
+    }
 
     RatingComponent cOpening{"opening_kill", calcOpeningKill(data, playerSteamId), 0.20, 0, "回合首杀贡献率"};
     RatingComponent cClutch{"clutch", calcClutch(data, playerSteamId), 0.20, 0, "1vN 情景胜率"};
@@ -268,7 +279,9 @@ RatingResult RatingEngine::calculate(const MatchData& data, const std::string& p
     result.grade = gradeFromRating(result.rating);
 
     int rounds = static_cast<int>(data.rounds.size());
-    if (rounds < 5) {
+    if (fromReplay) {
+        result.ratingStatus = "replay_based_low_fidelity";
+    } else if (rounds < 5) {
         result.ratingStatus = "low_confidence";
     } else {
         result.ratingStatus = "ok";
@@ -278,6 +291,7 @@ RatingResult RatingEngine::calculate(const MatchData& data, const std::string& p
     oss << "D-S++ 评分 " << static_cast<int>(result.rating) << " (" << result.grade << ") - "
         << "置信度 " << static_cast<int>(result.confidence * 100) << "% - "
         << rounds << " 回合 - "
+        << "来源 " << result.source << " - "
         << "首杀 " << static_cast<int>(cOpening.score) << " / "
         << "Clutch " << static_cast<int>(cClutch.score) << " / "
         << "补枪 " << static_cast<int>(cTrade.score) << " / "
@@ -300,6 +314,7 @@ std::string RatingResult::toJson() const {
         << ",\"grade\":\"" << grade << "\""
         << ",\"confidence\":" << confidence
         << ",\"rating_status\":\"" << ratingStatus << "\""
+        << ",\"source\":\"" << source << "\""
         << ",\"explanation\":\"" << explanation << "\""
         << ",\"components\":[";
     for (size_t i = 0; i < components.size(); i++) {

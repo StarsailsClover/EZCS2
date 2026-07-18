@@ -19,6 +19,9 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src/ui
     ${CMAKE_CURRENT_SOURCE_DIR}/src/mcp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rating
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/parser
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/recorder
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/script
     ${CMAKE_CURRENT_SOURCE_DIR}/src/hook
     ${CMAKE_CURRENT_SOURCE_DIR}/src/debug
     ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/cpp-httplib
@@ -27,6 +30,7 @@ include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/nlohmann-json/single_include
     ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/MinHook/include
     ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/sqlite3
+    ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lua/lua-5.4.7/src
 )
 
 # 查找包
@@ -72,6 +76,44 @@ set(SQLITE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/sqlite3/sqlite3.c
 )
 
+# Lua 5.4 源文件（Phase 4 沙盒脚本引擎）
+# 不包含 lua.c/luac.c（独立解释器/编译器）
+set(LUA_DIR ${CMAKE_CURRENT_SOURCE_DIR}/dependencies/lua/lua-5.4.7/src)
+set(LUA_SOURCES
+    ${LUA_DIR}/lapi.c
+    ${LUA_DIR}/lauxlib.c
+    ${LUA_DIR}/lbaselib.c
+    ${LUA_DIR}/lcode.c
+    ${LUA_DIR}/lcorolib.c
+    ${LUA_DIR}/lctype.c
+    ${LUA_DIR}/ldblib.c
+    ${LUA_DIR}/ldebug.c
+    ${LUA_DIR}/ldo.c
+    ${LUA_DIR}/ldump.c
+    ${LUA_DIR}/lfunc.c
+    ${LUA_DIR}/lgc.c
+    ${LUA_DIR}/linit.c
+    ${LUA_DIR}/liolib.c
+    ${LUA_DIR}/llex.c
+    ${LUA_DIR}/lmathlib.c
+    ${LUA_DIR}/lmem.c
+    ${LUA_DIR}/loadlib.c
+    ${LUA_DIR}/lobject.c
+    ${LUA_DIR}/lopcodes.c
+    ${LUA_DIR}/loslib.c
+    ${LUA_DIR}/lparser.c
+    ${LUA_DIR}/lstate.c
+    ${LUA_DIR}/lstring.c
+    ${LUA_DIR}/lstrlib.c
+    ${LUA_DIR}/ltable.c
+    ${LUA_DIR}/ltablib.c
+    ${LUA_DIR}/ltm.c
+    ${LUA_DIR}/lundump.c
+    ${LUA_DIR}/lutf8lib.c
+    ${LUA_DIR}/lvm.c
+    ${LUA_DIR}/lzio.c
+)
+
 # Hook 系统源文件
 set(HOOK_SOURCES
     src/hook/RenderHook_Generic.cpp
@@ -97,10 +139,12 @@ set(EZCS2_SOURCES
     src/web/WebDashboard.cpp
     src/rating/RatingEngine.cpp
     src/parser/DemoParser.cpp
+    src/recorder/ReplayRecorder.cpp
+    src/script/LuaSandbox.cpp
 )
 
 # 创建外部可执行文件
-add_executable(${PROJECT_NAME}_External ${EZCS2_SOURCES} ${IMGUI_SOURCES} ${SQLITE_SOURCES})
+add_executable(${PROJECT_NAME}_External ${EZCS2_SOURCES} ${IMGUI_SOURCES} ${SQLITE_SOURCES} ${LUA_SOURCES})
 
 # 创建内部注入 DLL
 add_library(${PROJECT_NAME}_Internal SHARED

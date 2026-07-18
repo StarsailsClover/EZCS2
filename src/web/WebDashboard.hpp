@@ -80,6 +80,27 @@ public:
     void setDemoParseProvider(std::function<std::string(const std::string& demoPath)> provider);
 
     /**
+     * @brief 设置 Replay 控制提供者（Phase 3）
+     *        action: "start" / "stop" / "status" / "parse" / "export"
+     *          - start: 开始录制；body 可含 {"label":"..."}
+     *          - stop:  停止录制；返回 status JSON
+     *          - status: 返回录制状态 JSON
+     *          - parse: 停止录制 + 立即评分 + 缓存，返回最新 rating JSON
+     *          - export: 返回完整 EZCS2 Replay JSON
+     * @param provider 处理函数
+     */
+    void setReplayControlProvider(std::function<std::string(const std::string& action,
+                                                            const std::string& body)> provider);
+
+    /**
+     * @brief 设置 Lua 脚本控制提供者（Phase 4）
+     *        action: "status" / "reload"
+     *          - status: 返回已加载脚本列表 + 计数
+     *          - reload: 重新扫描 scripts/lua/ 加载所有 .lua
+     */
+    void setScriptControlProvider(std::function<std::string(const std::string& action)> provider);
+
+    /**
      * @brief 刷新数据
      */
     void refreshData();

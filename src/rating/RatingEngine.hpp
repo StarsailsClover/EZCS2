@@ -89,6 +89,9 @@ struct RatingResult {
     std::string ratingStatus;
     std::vector<RatingComponent> components;
     std::string explanation;
+    // 数据来源标记："" / "demo" / "replay"
+    // replay 来源时置信度受 GSI 视角限制，前端需诚实展示
+    std::string source;
     std::string toJson() const;
 };
 

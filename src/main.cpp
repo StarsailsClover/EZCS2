@@ -18,6 +18,8 @@
 
 #include <nlohmann/json.hpp>
 
+#include <sstream>
+
 #include "core/PlayerData.hpp"
 #include "utils/MemoryReader.hpp"
 #include "gsi/GSIServer.hpp"
@@ -28,6 +30,8 @@
 #include "web/WebDashboard.hpp"
 #include "rating/RatingEngine.hpp"
 #include "parser/DemoParser.hpp"
+#include "recorder/ReplayRecorder.hpp"
+#include "script/LuaSandbox.hpp"
 #include "common/Logger.hpp"
 #include "common/CommandLineArgs.hpp"
 #include <mutex>
@@ -36,6 +40,20 @@ using namespace ezcs2;
 
 // Global exit flag
 std::atomic<bool> g_running{false};
+
+// 获取 EXE 所在目录（用于定位 scripts/lua/ 和 scripts/parse_demo.py）
+static std::string getExeDir() {
+    char path[MAX_PATH] = {};
+    HMODULE hm = nullptr;
+    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCSTR>(&getExeDir), &hm) && hm) {
+        GetModuleFileNameA(hm, path, MAX_PATH);
+        std::string s(path);
+        size_t pos = s.find_last_of("\\/");
+        return (pos != std::string::npos) ? s.substr(0, pos) : s;
+    }
+    return ".";
+}
 
 // Hotkey listener thread
 void HotkeyThread(UIManager* ui) {
@@ -178,6 +196,29 @@ int main(int argc, char* argv[]) {
     };
     RatingProviderState ratingState;
 
+    // Phase 3: Replay Recorder — 非 Prime 玩家通过 GSI state-diff 重建事件级数据
+    ReplayRecorder replayRecorder;
+
+    // Phase 4: Lua Sandbox — 加载 scripts/lua/*.lua 脚本，提供白名单 API + 事件回调
+    LuaSandbox luaSandbox;
+    std::string luaScriptsDir = getExeDir() + "\\scripts\\lua";
+    if (luaSandbox.initialize(luaScriptsDir)) {
+        luaSandbox.loadAllScripts();
+    } else {
+        LOG_WARNING("LuaSandbox initialize failed; scripts disabled");
+    }
+
+    // GSI state-diff 状态（用于触发 Lua 事件回调）
+    struct GsiEventState {
+        bool hasPrev = false;
+        std::string prevMapName;
+        int prevRoundNumber = 0;
+        std::string prevRoundPhase;
+        int prevRoundKills = 0;
+        int prevRoundDamage = 0;
+    };
+    GsiEventState gsiEventState;
+
     // 实时 GSI 快照
     dashboard.setLiveProvider([&gsiServer]() -> std::string {
         return gsiServer.getCompetitiveSnapshotJson();
@@ -223,6 +264,75 @@ int main(int argc, char* argv[]) {
         }
         return json;
     });
+    // Phase 3: Replay 控制 — start / stop / status / parse / export
+    // 数据流：start -> feedSnapshot(主循环) -> stop/parse -> 评分 -> 缓存
+    dashboard.setReplayControlProvider(
+        [&replayRecorder, &ratingState, &gsiServer]
+        (const std::string& action, const std::string& body) -> std::string {
+        if (action == "start") {
+            std::string label;
+            try {
+                auto j = nlohmann::json::parse(body.empty() ? "{}" : body);
+                label = j.value("label", "");
+            } catch (...) {}
+            replayRecorder.startRecording(label);
+            return replayRecorder.statusJson();
+        }
+        if (action == "stop") {
+            replayRecorder.stopRecording();
+            return replayRecorder.statusJson();
+        }
+        if (action == "status") {
+            return replayRecorder.statusJson();
+        }
+        if (action == "export") {
+            return replayRecorder.exportToJson();
+        }
+        if (action == "parse") {
+            // 停止录制 -> 导出 MatchData -> 评分 -> 缓存
+            replayRecorder.stopRecording();
+            MatchData replayMatch;
+            std::string err = replayRecorder.exportToMatchData(replayMatch);
+            if (!err.empty()) {
+                std::ostringstream oss;
+                oss << "{\"rating\":null,\"rating_status\":\"insufficient_event_data\","
+                    << "\"source\":\"replay\",\"parse_status\":\"" << err << "\","
+                    << "\"explanation\":\"Replay 导出失败：" << err << "\"}";
+                return oss.str();
+            }
+            RatingEngine::markOpeningKills(replayMatch);
+            // 目标玩家：优先 GSI 当前 steamId，否则取 replay 中本地玩家
+            std::string targetSteam = gsiServer.getCompetitiveSnapshot().steamId;
+            if (targetSteam.empty() && !replayMatch.players.empty()) {
+                targetSteam = replayMatch.players[0].steamId;
+            }
+            RatingResult result = ratingState.engine.calculate(replayMatch, targetSteam);
+            std::string json = result.toJson();
+            {
+                std::lock_guard<std::mutex> lock(ratingState.mutex);
+                ratingState.cachedMatch = std::move(replayMatch);
+                ratingState.playerSteamId = targetSteam;
+                ratingState.hasValidMatch = result.valid;
+            }
+            return json;
+        }
+        return std::string("{\"error\":\"unknown_action\",\"action\":\"") + action + "\"}";
+    });
+    // Phase 4: Lua 脚本控制 — status / reload
+    dashboard.setScriptControlProvider(
+        [&luaSandbox](const std::string& action) -> std::string {
+        if (action == "status") {
+            return luaSandbox.statusJson();
+        }
+        if (action == "reload") {
+            int n = luaSandbox.reload();
+            nlohmann::json j;
+            j["reloaded"] = n;
+            j["status"] = luaSandbox.statusJson();
+            return j.dump();
+        }
+        return std::string("{\"error\":\"unknown_action\",\"action\":\"") + action + "\"}";
+    });
     // 综合统计：DB 摘要 + CounterStrafe 实时
     dashboard.setStatsProvider([&dbManager, &csTrainer]() -> std::string {
         nlohmann::json j;
@@ -267,12 +377,59 @@ int main(int argc, char* argv[]) {
     while (g_running) {
         // Update training modules
         csTrainer.update();
-        
+
+        // 取最新 GSI 快照（一次取，多处用）
+        CompetitiveSnapshot liveSnap = gsiServer.getCompetitiveSnapshot();
+
+        // Phase 3: 喂给 ReplayRecorder（仅录制态有开销）
+        replayRecorder.feedSnapshot(liveSnap);
+
+        // Phase 4: GSI state-diff 触发 Lua 事件回调
+        if (liveSnap.valid && luaSandbox.isInitialized()) {
+            if (!gsiEventState.hasPrev) {
+                gsiEventState.hasPrev = true;
+                gsiEventState.prevMapName = liveSnap.mapName;
+                gsiEventState.prevRoundNumber = liveSnap.roundNumber;
+                gsiEventState.prevRoundPhase = liveSnap.roundPhase;
+                gsiEventState.prevRoundKills = liveSnap.roundKills;
+                gsiEventState.prevRoundDamage = liveSnap.roundDamage;
+                if (!liveSnap.mapName.empty()) {
+                    luaSandbox.triggerEvent("map_load", gsiServer.getCompetitiveSnapshotJson());
+                }
+            } else {
+                // map_load: 地图名变化
+                if (liveSnap.mapName != gsiEventState.prevMapName && !liveSnap.mapName.empty()) {
+                    luaSandbox.triggerEvent("map_load", gsiServer.getCompetitiveSnapshotJson());
+                }
+                // round_start: roundNumber 增加
+                if (liveSnap.roundNumber != gsiEventState.prevRoundNumber) {
+                    luaSandbox.triggerEvent("round_start", gsiServer.getCompetitiveSnapshotJson());
+                }
+                // round_end: roundPhase 变为 "over"
+                if (liveSnap.roundPhase == "over" && gsiEventState.prevRoundPhase != "over") {
+                    luaSandbox.triggerEvent("round_end", gsiServer.getCompetitiveSnapshotJson());
+                }
+                // player_death: roundKills 增加（本地玩家击杀）
+                if (liveSnap.roundKills > gsiEventState.prevRoundKills) {
+                    luaSandbox.triggerEvent("player_death", gsiServer.getCompetitiveSnapshotJson());
+                }
+                // player_hurt: roundDamage 增加（本地玩家造成伤害）
+                if (liveSnap.roundDamage > gsiEventState.prevRoundDamage) {
+                    luaSandbox.triggerEvent("player_hurt", gsiServer.getCompetitiveSnapshotJson());
+                }
+                gsiEventState.prevMapName = liveSnap.mapName;
+                gsiEventState.prevRoundNumber = liveSnap.roundNumber;
+                gsiEventState.prevRoundPhase = liveSnap.roundPhase;
+                gsiEventState.prevRoundKills = liveSnap.roundKills;
+                gsiEventState.prevRoundDamage = liveSnap.roundDamage;
+            }
+        }
+
         // Render UI
         if (uiManager.isVisible()) {
             uiManager.render();
         }
-        
+
         std::this_thread::sleep_for(std::chrono::milliseconds(16)); // ~60 FPS
     }
 
@@ -293,6 +450,9 @@ int main(int argc, char* argv[]) {
 
     dbManager.shutdown();
     LOG_INFO("Database shutdown");
+
+    luaSandbox.shutdown();
+    LOG_INFO("Lua Sandbox shutdown");
 
     mcpService.stop();
     LOG_INFO("MCP Service stopped");
